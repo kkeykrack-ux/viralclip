@@ -1,0 +1,189 @@
+// Cola de trabajos en proceso. El estado vive en la base de datos, así que tras un reinicio
+// los trabajos pendientes se vuelven a encolar.
+import fs from 'node:fs';
+import path from 'node:path';
+import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip } from './media.js';
+import { transcribe, selectMoments, NotConfiguredError } from './ai.js';
+import { PLANS, userPlan } from './plans.js';
+import { newId } from './util.js';
+
+export function projectDir(cfg, userId, projectId) {
+  return path.join(cfg.storageDir, userId, projectId);
+}
+
+export class JobQueue {
+  constructor(db, cfg, log = console) {
+    this.db = db; this.cfg = cfg; this.log = log;
+    this.queue = []; this.active = 0; this.idleWaiters = [];
+  }
+
+  // Los trabajos de usuarios Pro se procesan antes que los del plan gratis (orden de llegada dentro de cada grupo).
+  push(kind, id) {
+    if (this.stopped) return; // apagándose: el trabajo queda 'queued' en la base y se retoma al arrancar
+    if (this.queue.some((j) => j.kind === kind && j.id === id)) return;
+    const owner = this.db.prepare(kind === 'analyze'
+      ? 'SELECT u.* FROM projects p JOIN users u ON u.id=p.user_id WHERE p.id=?'
+      : 'SELECT u.* FROM clips c JOIN users u ON u.id=c.user_id WHERE c.id=?').get(id);
+    const pro = Boolean(owner && userPlan(owner).key === 'pro');
+    const job = { kind, id, pro };
+    const i = pro ? this.queue.findIndex((j) => !j.pro) : -1;
+    if (i === -1) this.queue.push(job); else this.queue.splice(i, 0, job);
+    this.#tick();
+  }
+
+  // Para pruebas y apagado limpio.
+  idle() {
+    if (!this.active && !this.queue.length) return Promise.resolve();
+    return new Promise((r) => this.idleWaiters.push(r));
+  }
+
+  // Apagado ordenado: no empieza trabajos nuevos y espera a los que están en curso (con límite de tiempo).
+  // Lo que quede pendiente sigue en la base de datos y resume() lo retoma en el siguiente arranque.
+  async stop(timeoutMs = 25e3) {
+    this.stopped = true;
+    this.queue = [];
+    if (!this.active) return true;
+    let timer;
+    const done = await Promise.race([
+      new Promise((r) => this.idleWaiters.push(() => r(true))),
+      new Promise((r) => { timer = setTimeout(() => r(false), timeoutMs); }),
+    ]);
+    clearTimeout(timer);
+    return done;
+  }
+
+  stats() { return { active: this.active, waiting: this.queue.length }; }
+
+  resume() {
+    this.db.prepare("UPDATE projects SET status='queued' WHERE status='analyzing'").run();
+    this.db.prepare("UPDATE clips SET status='queued' WHERE status='rendering'").run();
+    for (const p of this.db.prepare("SELECT id FROM projects WHERE status='queued'").all()) this.push('analyze', p.id);
+    for (const c of this.db.prepare("SELECT id FROM clips WHERE status='queued'").all()) this.push('render', c.id);
+  }
+
+  #tick() {
+    while (!this.stopped && this.active < this.cfg.workerConcurrency && this.queue.length) {
+      const job = this.queue.shift();
+      this.active++;
+      const fn = job.kind === 'analyze' ? this.analyze(job.id) : this.render(job.id);
+      fn.catch((e) => this.log.error(`[job ${job.kind} ${job.id}]`, e))
+        .finally(() => {
+          this.active--;
+          this.#tick();
+          if (!this.active && !this.queue.length) this.idleWaiters.splice(0).forEach((r) => r());
+        });
+    }
+  }
+
+  async analyze(projectId) {
+    const db = this.db;
+    const p = db.prepare('SELECT * FROM projects WHERE id=?').get(projectId);
+    if (!p) return;
+    const user = db.prepare('SELECT * FROM users WHERE id=?').get(p.user_id);
+    const plan = userPlan(user);
+    const set = (status, detail) => db.prepare('UPDATE projects SET status=?, status_detail=? WHERE id=?').run(status, detail, projectId);
+    const dir = projectDir(this.cfg, p.user_id, p.id);
+    const work = path.join(dir, 'work');
+    fs.mkdirSync(work, { recursive: true });
+    try {
+      set('analyzing', 'Preparando video…');
+      const info = await probe(p.video_path);
+      const count = Math.min(plan.maxClipsPerProject, Math.max(1, Math.round(info.duration / 120)) + 2);
+      let moments = null, method = 'audio', transcript = null, note = null;
+
+      if (info.hasAudio) {
+        try {
+          set('analyzing', 'Transcribiendo audio con IA…');
+          transcript = await transcribe(this.cfg, p.video_path, info.duration, work);
+          db.prepare('UPDATE projects SET transcript_json=?, language=? WHERE id=?')
+            .run(JSON.stringify(transcript), transcript.language, projectId);
+        } catch (e) {
+          if (!(e instanceof NotConfiguredError)) throw e;
+          note = 'Subtítulos no disponibles: la transcripción no está configurada en el servidor.';
+        }
+        if (transcript?.segments.length) {
+          try {
+            set('analyzing', 'La IA está eligiendo los mejores momentos…');
+            moments = await selectMoments(this.cfg, transcript, info.duration, count);
+            method = 'ai';
+          } catch (e) {
+            if (!(e instanceof NotConfiguredError)) throw e;
+            note = (note ? note + ' ' : '') + 'Detección con IA no configurada: se usó análisis de audio.';
+          }
+        }
+        if (!moments?.length) {
+          set('analyzing', 'Analizando la intensidad del audio…');
+          moments = momentsFromAudio(await audioEnergy(p.video_path), info.duration, { count });
+          method = 'audio';
+        }
+      } else {
+        // Sin audio: tramos repartidos uniformemente (explicado al usuario como tal).
+        const len = Math.min(30, info.duration);
+        moments = Array.from({ length: Math.min(count, Math.max(1, Math.floor(info.duration / len))) }, (_, i) => {
+          const start = +(i * (info.duration / Math.min(count, Math.max(1, Math.floor(info.duration / len))))).toFixed(2);
+          return { start, end: +Math.min(info.duration, start + len).toFixed(2), title: `Fragmento ${i + 1}`, score: null,
+            reason: 'El video no tiene audio: fragmento elegido a intervalos regulares.' };
+        });
+        method = 'interval';
+        note = 'El video no tiene audio, así que no hay detección de momentos ni subtítulos.';
+      }
+
+      const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at)
+                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?)`);
+      db.transaction(() => {
+        db.prepare("DELETE FROM clips WHERE project_id=? AND status='suggested' AND source!='manual'").run(projectId);
+        for (const m of moments) ins.run(newId(), projectId, p.user_id, m.title, m.reason, m.score, m.start, m.end, method, transcript?.words.length ? 1 : 0, Date.now());
+        db.prepare("UPDATE projects SET status='ready', status_detail=?, detection_method=? WHERE id=?").run(note, method, projectId);
+      })();
+    } catch (e) {
+      set('error', `No se pudo analizar el video: ${e.message}`.slice(0, 500));
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  async render(clipId) {
+    const db = this.db;
+    const c = db.prepare('SELECT * FROM clips WHERE id=?').get(clipId);
+    if (!c) return;
+    const p = db.prepare('SELECT * FROM projects WHERE id=?').get(c.project_id);
+    const user = db.prepare('SELECT * FROM users WHERE id=?').get(c.user_id);
+    const plan = userPlan(user) || PLANS.free;
+    const set = (status, detail) => db.prepare('UPDATE clips SET status=?, status_detail=? WHERE id=?').run(status, detail, clipId);
+    const dir = projectDir(this.cfg, p.user_id, p.id);
+    const out = path.join(dir, 'clips', `${c.id}.mp4`);
+    const ass = path.join(dir, 'clips', `${c.id}.ass`);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    try {
+      set('rendering', 'Generando clip vertical…');
+      const info = await probe(p.video_path);
+      let assFile = null;
+      const words = p.transcript_json ? JSON.parse(p.transcript_json).words : [];
+      if (c.subtitles && words.length) {
+        const W = plan.resolution === 1080 ? 1080 : 720, H = plan.resolution === 1080 ? 1920 : 1280;
+        fs.writeFileSync(ass, buildAss(words, c.start_sec, c.end_sec, W, H, { style: c.caption_style, position: c.caption_pos }));
+        assFile = ass;
+      }
+      await renderClip({ input: p.video_path, out, start: c.start_sec, end: c.end_sec, resolution: plan.resolution,
+        layout: c.layout, assFile, watermark: plan.watermark, hasAudio: info.hasAudio,
+        onProgress: (pct) => set('rendering', `Generando clip vertical… ${pct}%`) });
+      db.prepare("UPDATE clips SET status='done', status_detail=NULL, output_path=?, rendered_at=? WHERE id=?").run(out, Date.now(), clipId);
+    } catch (e) {
+      set('error', `No se pudo generar el clip: ${e.message}`.slice(0, 500));
+    } finally {
+      fs.rmSync(ass, { force: true });
+    }
+  }
+}
+
+export async function ingestVideo(cfg, { tmpPath, userId, projectId, originalName }) {
+  const dir = projectDir(cfg, userId, projectId);
+  fs.mkdirSync(dir, { recursive: true });
+  const ext = (path.extname(originalName).toLowerCase().match(/^\.[a-z0-9]{1,5}$/) || ['.mp4'])[0];
+  const dest = path.join(dir, `source${ext}`);
+  fs.renameSync(tmpPath, dest);
+  const info = await probe(dest);
+  const thumb = path.join(dir, 'thumb.jpg');
+  await thumbnail(dest, thumb, Math.min(3, info.duration / 3)).catch(() => {});
+  return { dest, info, thumb: fs.existsSync(thumb) ? thumb : null };
+}

@@ -1,0 +1,31 @@
+{
+  "name": "viralclip-ai",
+  "version": "0.5.0",
+  "description": "VIRALCLIP AI: convierte videos largos en clips verticales con IA",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test --test-timeout=300000 test/*.test.js",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "backup": "node scripts/backup.js",
+    "paypal:setup": "node scripts/paypal-setup.js",
+    "test:e2e": "node test/e2e.browser.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "better-sqlite3": "^13.2.0",
+    "express": "^4.22.3",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.5"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "smtp-server": "^3.21.9"
+  }
+}

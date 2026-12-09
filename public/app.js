@@ -1,0 +1,741 @@
+// VIRALCLIP AI — interfaz (SPA sin dependencias). Todo el texto del usuario se escapa con esc().
+import { LEGAL, LEGAL_UPDATED } from './legal.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const view = $('#view');
+const state = { user: null, config: null, poll: null };
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtTime = (s) => {
+  s = Math.max(0, Number(s) || 0);
+  const m = Math.floor(s / 60), r = s - m * 60;
+  return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
+};
+const parseTime = (v) => {
+  const t = String(v).trim().replace(',', '.');
+  if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
+  const m = t.match(/^(\d+):(\d{1,2}(?:\.\d+)?)$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  const h = t.match(/^(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/);
+  if (h) return Number(h[1]) * 3600 + Number(h[2]) * 60 + Number(h[3]);
+  return NaN;
+};
+const fmtDur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`);
+const fmtDate = (ms) => new Date(ms).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtMB = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.round(b / 1048576)} MB`);
+
+async function api(method, url, body) {
+  const opt = { method, headers: {}, credentials: 'same-origin' };
+  if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch(url, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = new Error(data.error || `Error ${r.status}`);
+    e.status = r.status; e.code = data.code;
+    if (r.status === 401 && state.user) { state.user = null; renderNav(); }
+    throw e;
+  }
+  return data;
+}
+
+function toast(msg, isErr = false) {
+  const t = document.createElement('div');
+  t.className = `toast${isErr ? ' err' : ''}`;
+  t.textContent = msg;
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), 5000);
+}
+
+function confirmBox(title, text, okLabel = 'Confirmar', danger = true) {
+  return new Promise((resolve) => {
+    const m = $('#modal');
+    m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="mt"><h3 id="mt">${esc(title)}</h3><p class="muted">${esc(text)}</p>
+      <div class="actions"><button class="btn ghost" data-v="0">Cancelar</button><button class="btn ${danger ? 'danger' : 'primary'}" data-v="1">${esc(okLabel)}</button></div></div>`;
+    m.hidden = false;
+    const done = (v) => { m.hidden = true; m.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const onKey = (e) => { if (e.key === 'Escape') done(false); };
+    document.addEventListener('keydown', onKey);
+    m.onclick = (e) => { if (e.target === m) done(false); const b = e.target.closest('[data-v]'); if (b) done(b.dataset.v === '1'); };
+    m.querySelector('[data-v="1"]').focus();
+  });
+}
+
+// Modal con formulario. onSubmit(form) puede lanzar un error (se muestra) o devolver true para cerrar.
+function formBox(title, inner, okLabel, onSubmit, wide = false) {
+  const m = $('#modal');
+  m.innerHTML = `<form class="card${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="mt" novalidate>
+    <h3 id="mt">${esc(title)}</h3>${inner}<p class="err" id="merr"></p>
+    <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">${esc(okLabel)}</button></div></form>`;
+  m.hidden = false;
+  const close = () => { m.hidden = true; m.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  m.onclick = (e) => { if (e.target === m || e.target.closest('[data-close]')) close(); };
+  const f = m.querySelector('form');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = f.querySelector('.btn.primary');
+    b.disabled = true; $('#merr').textContent = '';
+    try { if (await onSubmit(f)) close(); } catch (err) { $('#merr').textContent = err.message; } finally { b.disabled = false; }
+  };
+  f.querySelector('input,textarea')?.focus();
+}
+
+function renderNav() {
+  const r = location.hash.split('?')[0];
+  const on = (h) => (r === h ? ' class="on"' : '');
+  $('#nav').innerHTML = state.user
+    ? `${state.user.isAdmin ? `<a href="#/admin"${on('#/admin')}>Admin</a>` : ''}<a href="#/panel"${on('#/panel')}>Mis proyectos</a><a href="#/planes"${on('#/planes')}>Planes</a><a href="#/cuenta"${on('#/cuenta')}>Cuenta</a>`
+    : `<a href="#/planes"${on('#/planes')}>Planes</a><a href="#/entrar"${on('#/entrar')}>Entrar</a><a class="btn primary sm" href="#/registro">Empezar gratis</a>`;
+}
+
+// ---------------- Portada ----------------
+function viewHome() {
+  if (state.user) return (location.hash = '#/panel');
+  view.innerHTML = `
+  <section class="hero">
+    <div>
+      <span class="chip lime">TikTok · Shorts · Reels</span>
+      <h1 style="margin-top:14px">Convierte tus videos largos en <em>clips virales</em></h1>
+      <p class="lead">Sube un podcast, una clase o un directo. VIRALCLIP AI encuentra los mejores momentos, los pasa a formato vertical 9:16 y les pone subtítulos automáticos listos para publicar.</p>
+      <div class="cta"><a class="btn primary" href="#/registro">Crear cuenta gratis</a><a class="btn ghost" href="#/planes">Ver planes</a></div>
+    </div>
+    <div class="phone" aria-hidden="true"><div class="screen"><div class="cap">Esto lo <span>cambia</span> todo</div><div class="bar"></div></div></div>
+  </section>
+  <section class="steps">
+    <div class="card"><h3><span class="n">1</span>Sube tu video</h3><p class="muted">Desde la computadora o el teléfono. MP4, MOV, WEBM y más.</p></div>
+    <div class="card"><h3><span class="n">2</span>Elige los momentos</h3><p class="muted">Revisa los fragmentos sugeridos, ajusta inicio y fin o crea los tuyos.</p></div>
+    <div class="card"><h3><span class="n">3</span>Descarga y publica</h3><p class="muted">Clips verticales en MP4 con subtítulos, listos para cualquier red.</p></div>
+  </section>
+  <section class="features">
+    <div class="card"><h3>Detección de momentos</h3><p>La IA lee la transcripción y elige los fragmentos con más gancho, con título y puntuación.</p></div>
+    <div class="card"><h3>Subtítulos automáticos</h3><p>Grandes, legibles y sincronizados palabra por palabra, quemados en el video.</p></div>
+    <div class="card"><h3>Formato 9:16</h3><p>Recorte centrado o video completo sobre fondo desenfocado, en 720p o 1080p.</p></div>
+    <div class="card"><h3>Historial</h3><p>Todos tus proyectos y clips guardados para volver a editarlos o descargarlos.</p></div>
+  </section>`;
+}
+
+// ---------------- Autenticación ----------------
+function viewAuth(mode) {
+  if (state.user) return (location.hash = '#/panel');
+  const reg = mode === 'registro';
+  view.innerHTML = `<div class="auth"><div class="card">
+    <h2>${reg ? 'Crea tu cuenta' : 'Bienvenido de nuevo'}</h2>
+    <p class="muted">${reg ? 'Empieza gratis, sin tarjeta.' : 'Entra para ver tus proyectos.'}</p>
+    <form id="f" novalidate>
+      ${reg ? '<div class="field"><label for="name">Nombre</label><input id="name" name="name" autocomplete="name" required maxlength="80"></div>' : ''}
+      <div class="field"><label for="email">Correo electrónico</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+      <div class="field"><label for="password">Contraseña</label><input id="password" name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" minlength="8" required>
+        ${reg ? '<p class="muted small" style="margin:6px 0 0">Mínimo 8 caracteres.</p>' : ''}
+        ${!reg && state.config.mail ? '<p class="small" style="margin:8px 0 0;text-align:right"><a href="#/recuperar">¿Olvidaste tu contraseña?</a></p>' : ''}</div>
+      ${reg ? '<label class="check field"><input type="checkbox" name="acceptTerms" required> <span>Acepto los <a href="#/terminos" target="_blank">Términos</a> y la <a href="#/privacidad" target="_blank">Política de privacidad</a></span></label>' : ''}
+      <p class="err" id="ferr"></p>
+      <button class="btn primary" style="width:100%">${reg ? 'Crear cuenta' : 'Entrar'}</button>
+    </form>
+    <p class="muted small" style="margin:16px 0 0;text-align:center">${reg ? '¿Ya tienes cuenta? <a href="#/entrar">Entrar</a>' : '¿No tienes cuenta? <a href="#/registro">Regístrate gratis</a>'}</p>
+  </div></div>`;
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.target.querySelector('button');
+    const body = Object.fromEntries(new FormData(e.target));
+    if (reg) {
+      body.acceptTerms = e.target.acceptTerms.checked;
+      if (!body.acceptTerms) { $('#ferr').textContent = 'Debes aceptar los Términos y la Política de privacidad.'; return; }
+    }
+    b.disabled = true; $('#ferr').textContent = '';
+    try {
+      const r = await api('POST', `/api/auth/${reg ? 'register' : 'login'}`, body);
+      state.user = r.user; renderNav();
+      location.hash = '#/panel';
+    } catch (err) { $('#ferr').textContent = err.message; } finally { b.disabled = false; }
+  };
+}
+
+function viewForgot() {
+  if (!state.config.mail) { view.innerHTML = '<div class="card empty">La recuperación por correo no está disponible. Contacta con soporte.</div>'; return; }
+  view.innerHTML = `<div class="auth"><div class="card"><h2>Recupera tu contraseña</h2>
+    <p class="muted">Te enviaremos un enlace para crear una nueva. Caduca en 1 hora.</p>
+    <form id="f" novalidate><div class="field"><label for="email">Correo electrónico</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+    <p class="err" id="ferr"></p><button class="btn primary" style="width:100%">Enviar enlace</button></form>
+    <p class="muted small" style="margin:16px 0 0;text-align:center"><a href="#/entrar">Volver a entrar</a></p></div></div>`;
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.target.querySelector('button');
+    b.disabled = true; $('#ferr').textContent = '';
+    try {
+      await api('POST', '/api/auth/forgot', { email: e.target.email.value });
+      e.target.outerHTML = '<p class="notice info">Si existe una cuenta con ese correo, te enviamos un enlace. Revisa también la carpeta de spam.</p>';
+    } catch (err) { $('#ferr').textContent = err.message; b.disabled = false; }
+  };
+}
+
+function viewReset(token) {
+  view.innerHTML = `<div class="auth"><div class="card"><h2>Nueva contraseña</h2>
+    <form id="f" novalidate><div class="field"><label for="password">Nueva contraseña</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required></div>
+    <div class="field"><label for="password2">Repítela</label><input id="password2" name="password2" type="password" autocomplete="new-password" required></div>
+    <p class="err" id="ferr"></p><button class="btn primary" style="width:100%">Guardar y entrar</button></form></div></div>`;
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.password.value !== f.password2.value) { $('#ferr').textContent = 'Las contraseñas no coinciden.'; return; }
+    const b = f.querySelector('button');
+    b.disabled = true; $('#ferr').textContent = '';
+    try {
+      const r = await api('POST', '/api/auth/reset', { token, password: f.password.value });
+      state.user = r.user; renderNav(); toast('Contraseña actualizada.');
+      location.hash = '#/panel';
+    } catch (err) { $('#ferr').textContent = err.message; b.disabled = false; }
+  };
+}
+
+async function viewVerify(token) {
+  view.innerHTML = '<div class="auth"><div class="card" style="text-align:center"><h2>Confirmando tu correo…</h2><span class="spin"></span></div></div>';
+  try {
+    await api('POST', '/api/auth/verify', { token });
+    if (state.user) state.user.emailVerified = true;
+    view.innerHTML = `<div class="auth"><div class="card" style="text-align:center"><h2>¡Correo confirmado!</h2>
+      <p class="muted">Ya puedes subir tus videos y crear clips.</p>
+      <a class="btn primary" href="${state.user ? '#/panel' : '#/entrar'}">${state.user ? 'Ir a mi panel' : 'Entrar'}</a></div></div>`;
+  } catch (err) {
+    view.innerHTML = `<div class="auth"><div class="card" style="text-align:center"><h2>No se pudo confirmar</h2>
+      <p class="muted">${esc(err.message)}</p><a class="btn ghost" href="#/panel">Ir a mi panel</a></div></div>`;
+  }
+}
+
+// ---------------- Panel ----------------
+// Firma de una tarjeta de clip: si cambia, la tarjeta se vuelve a pintar (incluye el % mientras se genera).
+const clipSig = (c) => `${c.status}|${c.renderedAt || ''}|${c.status === 'rendering' || c.status === 'queued' ? c.statusDetail || '' : ''}`;
+
+const STATUS = {
+  queued: ['En cola', 'warn'], analyzing: ['Analizando', 'warn'], ready: ['Listo', 'ok'], error: ['Error', 'err'],
+};
+async function viewDashboard() {
+  if (!state.user) return (location.hash = '#/entrar');
+  const [{ user }, { projects }] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/projects')]);
+  state.user = user;
+  const L = user.limits;
+  const pct = Math.min(100, (user.usage.videos / L.videosPerMonth) * 100);
+  view.innerHTML = `
+  <div class="dash-head">
+    <div><h2>Hola, ${esc(user.name.split(' ')[0])}</h2><p class="muted" style="margin:0">Plan <b>${esc(user.planName)}</b> · videos de hasta ${L.maxDurationSec / 60} min y ${fmtMB(L.maxUploadBytes)} · ${L.resolution}p${L.watermark ? ' con marca de agua' : ''}</p></div>
+    <div class="meter card" style="padding:14px 16px"><div class="small muted">Videos este mes: <b style="color:var(--ink)">${user.usage.videos} de ${L.videosPerMonth}</b></div>
+      <div class="track"><div class="fill" style="width:${pct}%"></div></div>
+      ${user.plan === 'free' ? '<a class="small" href="#/planes">Mejorar a Pro</a>' : ''}</div>
+  </div>
+  ${user.emailVerified ? '' : `<div class="card notice" id="verify"><div><b>Confirma tu correo para subir videos.</b>
+    <span class="muted small">Te enviamos un enlace a ${esc(user.email)}. Revisa también la carpeta de spam.</span></div>
+    <button class="btn ghost" id="resend">Reenviar correo</button></div>`}
+  <div class="drop${user.emailVerified ? '' : ' locked'}" id="drop" role="button" tabindex="0" aria-label="Subir video">
+    <div class="icon">▲</div>
+    <h3>Arrastra tu video aquí o toca para elegirlo</h3>
+    <p class="muted small" style="margin:0">Desde la computadora o la galería del teléfono · máx. ${fmtMB(L.maxUploadBytes)} y ${L.maxDurationSec / 60} min</p>
+    <input id="file" type="file" accept="video/*" hidden>
+    <div id="up" hidden><div class="progress"><div id="bar"></div></div><p class="small muted" id="uptxt"></p></div>
+  </div>
+  <h3>Tus proyectos</h3>
+  ${projects.length ? `<div class="grid">${projects.map(projCard).join('')}</div>` : '<div class="card empty">Aún no tienes proyectos. Sube tu primer video para empezar.</div>'}`;
+
+  const drop = $('#drop'), input = $('#file');
+  if ($('#resend')) $('#resend').onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await api('POST', '/api/auth/verify/resend');
+      if (r.already) return route();
+      toast('Correo enviado. Revisa tu bandeja de entrada.');
+    } catch (err) { toast(err.message, true); }
+    setTimeout(() => { e.target.disabled = false; }, 30000);
+  };
+  const pick = () => {
+    if (!user.emailVerified) return toast('Primero confirma tu correo con el enlace que te enviamos.', true);
+    if (!drop.classList.contains('busy')) input.click();
+  };
+  drop.onclick = pick;
+  drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (!user.emailVerified) return pick(); if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0], L); };
+  input.onchange = () => input.files[0] && uploadFile(input.files[0], L);
+
+  if (projects.some((p) => p.status === 'queued' || p.status === 'analyzing')) schedule(viewDashboard, 3000);
+}
+
+function projCard(p) {
+  const [label, cls] = STATUS[p.status] || [p.status, ''];
+  return `<a class="card proj" href="#/proyecto/${esc(p.id)}">
+    <div class="th" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ''}><span class="chip ${cls}">${p.status === 'analyzing' || p.status === 'queued' ? '<span class="spin"></span>' : ''}${label}</span></div>
+    <div class="bd"><span class="t">${esc(p.title)}</span>
+    <span class="small muted">${fmtDur(p.duration)} · ${p.clipCount} momentos · ${p.doneCount} clips listos</span>
+    <span class="small muted">${fmtDate(p.createdAt)}${p.expiresAt ? ` · se elimina el ${fmtDate(p.expiresAt)}` : ''}</span></div></a>`;
+}
+
+function uploadFile(file, L) {
+  if (file.size > L.maxUploadBytes) return toast(`El archivo pesa ${fmtMB(file.size)}; tu plan permite hasta ${fmtMB(L.maxUploadBytes)}.`, true);
+  const drop = $('#drop');
+  drop.classList.add('busy');
+  $('#up').hidden = false;
+  const fd = new FormData();
+  fd.append('video', file);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/projects');
+  xhr.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return;
+    const p = (e.loaded / e.total) * 100;
+    $('#bar').style.width = `${p}%`;
+    $('#uptxt').textContent = p < 100 ? `Subiendo ${file.name}… ${Math.round(p)}%` : 'Verificando el video…';
+  };
+  xhr.onload = () => {
+    let data = {};
+    try { data = JSON.parse(xhr.responseText); } catch { /* vacío */ }
+    if (xhr.status === 201) { toast('Video subido. Empezamos el análisis.'); location.hash = `#/proyecto/${data.project.id}`; return; }
+    drop.classList.remove('busy'); $('#up').hidden = true;
+    toast(data.error || `No se pudo subir (error ${xhr.status}).`, true);
+    if (data.code === 'quota') location.hash = '#/planes';
+  };
+  xhr.onerror = () => { drop.classList.remove('busy'); $('#up').hidden = true; toast('Se perdió la conexión durante la subida.', true); };
+  xhr.send(fd);
+}
+
+// ---------------- Proyecto ----------------
+const SOURCE = { ai: 'Elegido por IA', audio: 'Análisis de audio', manual: 'Manual', interval: 'Intervalo' };
+let segmentStop = null;
+
+async function viewProject(id) {
+  if (!state.user) return (location.hash = '#/entrar');
+  let data;
+  try { data = await api('GET', `/api/projects/${id}`); } catch (e) {
+    view.innerHTML = `<div class="card empty">${esc(e.message)} <a href="#/panel">Volver</a></div>`; return;
+  }
+  const { project: p, clips } = data;
+  const busy = p.status === 'queued' || p.status === 'analyzing';
+  const existing = $('#player');
+  const keepPlayer = existing && existing.dataset.id === p.id;
+
+  const head = `<div class="proj-head">
+    <div><a class="small muted" href="#/panel">← Mis proyectos</a><h2 style="margin-top:6px">${esc(p.title)}</h2>
+      <p class="muted small" style="margin:0">${fmtDur(p.duration)} · ${p.width}×${p.height} · ${fmtMB(p.sizeBytes)} · ${fmtDate(p.createdAt)}</p>
+      ${p.expiresAt ? `<p class="small" style="margin:4px 0 0;color:var(--warn)">Plan Gratis: este proyecto se eliminará el ${fmtDate(p.expiresAt)}. Descarga tus clips o <a href="#/planes">pásate a Pro</a> para conservarlo.</p>` : ''}</div>
+    <div class="actions"><button class="btn sm" id="renp">Renombrar</button><button class="btn danger sm" id="delp" ${busy ? 'disabled' : ''}>Eliminar proyecto</button></div></div>`;
+
+  if (busy || p.status === 'error') {
+    view.innerHTML = head + (busy
+      ? `<div class="card analyzing"><span class="spin big"></span><h3>${esc(p.statusDetail || 'Procesando…')}</h3><p class="muted">Puedes salir de esta página: el análisis sigue en el servidor.</p></div>`
+      : `<div class="card"><p class="notice">${esc(p.statusDetail)}</p></div>`);
+    bindDeleteProject(p);
+    if (busy) schedule(() => viewProject(id), 2500);
+    return;
+  }
+
+  const clipsHtml = clips.length ? clips.map((c) => clipCard(c, p)).join('') : '<div class="card empty">No hay momentos todavía. Crea uno manual desde el reproductor.</div>';
+  if (keepPlayer) {
+    // Solo reemplaza las tarjetas cuyo estado cambió: no interrumpe la reproducción ni lo que el usuario esté editando.
+    const list = $('#cliplist');
+    const sig = clipSig;
+    const ids = new Set(clips.map((c) => c.id));
+    list.querySelectorAll('.clip').forEach((el) => { if (!ids.has(el.dataset.id)) el.remove(); });
+    for (const c of clips) {
+      const el = list.querySelector(`.clip[data-id="${CSS.escape(c.id)}"]`);
+      if (el && el.dataset.sig === sig(c)) continue;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = clipCard(c, p);
+      if (el) el.replaceWith(tmp.firstElementChild); else list.append(tmp.firstElementChild);
+    }
+  } else {
+    view.innerHTML = head + `
+    ${p.statusDetail ? `<p class="notice info">${esc(p.statusDetail)}</p>` : ''}
+    <div class="workspace">
+      <div class="player card">
+        <video id="player" data-id="${esc(p.id)}" src="/api/projects/${esc(p.id)}/video" controls preload="metadata" playsinline></video>
+        <div class="row"><span class="small muted" id="pos">0:00.0</span><span style="flex:1"></span>
+          <button class="btn sm" id="newclip">+ Nuevo clip desde aquí (30 s)</button></div>
+        <p class="small muted" style="margin:10px 0 0">Momentos detectados por: <b>${esc(SOURCE[p.detectionMethod] || '—')}</b>${p.hasTranscript ? ` · Transcripción disponible${p.language ? ` (${esc(p.language)})` : ''}` : ''}</p>
+      </div>
+      <div><div class="list-head"><h3>Momentos (${clips.length})</h3><span id="zipbox"></span></div><div class="clips" id="cliplist">${clipsHtml}</div></div>
+    </div>`;
+    const v = $('#player');
+    v.ontimeupdate = () => {
+      $('#pos').textContent = fmtTime(v.currentTime);
+      if (segmentStop !== null && v.currentTime >= segmentStop) { v.pause(); segmentStop = null; }
+    };
+    $('#newclip').onclick = async () => {
+      const start = v.currentTime || 0;
+      const end = Math.min(p.duration, start + 30);
+      if (end - start < 3) return toast('Coloca el reproductor más atrás para crear un clip.', true);
+      try { await api('POST', `/api/projects/${p.id}/clips`, { start, end, title: `Clip manual (${fmtTime(start)})` }); toast('Clip creado.'); viewProject(id); } catch (e) { toast(e.message, true); }
+    };
+    $('#cliplist').addEventListener('click', (e) => onClipAction(e, p));
+    bindDeleteProject(p);
+  }
+  const zb = $('#zipbox');
+  const nDone = clips.filter((c) => c.status === 'done').length;
+  if (zb) zb.innerHTML = nDone > 1 ? `<a class="btn sm" href="/api/projects/${esc(p.id)}/clips.zip">Descargar todos (${nDone}) · ZIP</a>` : '';
+  if (clips.some((c) => c.status === 'queued' || c.status === 'rendering')) schedule(() => viewProject(id), 1500);
+}
+
+function bindDeleteProject(p) {
+  const rn = $('#renp');
+  if (rn) rn.onclick = () => formBox('Renombrar proyecto', `<div class="field"><label for="rt">Nombre</label><input id="rt" name="title" maxlength="120" value="${esc(p.title)}"></div>`, 'Guardar', async (f) => {
+    const r = await api('PATCH', `/api/projects/${p.id}`, { title: f.title.value });
+    p.title = r.project.title;
+    const h = $('.proj-head h2'); if (h) h.textContent = r.project.title;
+    toast('Proyecto renombrado.');
+    return true;
+  });
+  const b = $('#delp');
+  if (!b) return;
+  b.onclick = async () => {
+    if (!(await confirmBox('¿Eliminar proyecto?', 'Se borrarán el video original y todos sus clips. No se puede deshacer.', 'Eliminar'))) return;
+    try { await api('DELETE', `/api/projects/${p.id}`); toast('Proyecto eliminado.'); location.hash = '#/panel'; } catch (e) { toast(e.message, true); }
+  };
+}
+
+const postCopies = new Map(); // id de clip → último texto generado
+
+function copyText(c) {
+  return `${c.title}\n\n${c.description}\n\n${c.hashtags.map((h) => `#${h}`).join(' ')}`;
+}
+function showCopy(id, copy) {
+  formBox('Texto para publicar', `<p class="muted small" style="margin:0 0 10px">Generado con IA a partir de lo que se dice en el clip. Revísalo y edítalo antes de publicar.</p>
+    <div class="field"><label for="ct">Título</label><input id="ct" name="title" value="${esc(copy.title)}"></div>
+    <div class="field"><label for="cd">Descripción</label><textarea id="cd" name="description" rows="4">${esc(copy.description)}</textarea></div>
+    <div class="field"><label for="ch">Hashtags</label><input id="ch" name="hashtags" value="${esc(copy.hashtags.map((h) => `#${h}`).join(' '))}"></div>
+    <button type="button" class="btn sm" id="regen">↻ Generar otra versión</button>`,
+  'Copiar todo', async (f) => {
+    const text = copyText({ title: f.title.value, description: f.description.value, hashtags: f.hashtags.value.split(/\s+/).filter(Boolean).map((h) => h.replace(/^#+/, '')) });
+    try { await navigator.clipboard.writeText(text); } catch { f.description.select(); throw new Error('Tu navegador no permitió copiar: selecciona el texto y cópialo manualmente.'); }
+    toast('Texto copiado. ¡Listo para publicar!');
+    return true;
+  }, true);
+  $('#regen').onclick = async (e) => {
+    e.target.disabled = true;
+    try { await generateCopy(id); } catch (err) { $('#merr').textContent = err.message; e.target.disabled = false; }
+  };
+}
+async function generateCopy(id) {
+  const r = await api('POST', `/api/clips/${id}/copy`);
+  postCopies.set(id, r.copy);
+  showCopy(id, r.copy);
+  const btn = document.querySelector(`.clip[data-id="${CSS.escape(id)}"] [data-a=copy]`);
+  if (btn) btn.textContent = 'Ver texto para publicar';
+  toast(`Texto generado. Te quedan ${r.remaining} hoy.`);
+}
+
+function clipCard(c, p) {
+  if (c.postCopy) postCopies.set(c.id, c.postCopy);
+  const working = c.status === 'queued' || c.status === 'rendering';
+  const subsDisabled = !p.hasTranscript;
+  return `<div class="card clip" data-id="${esc(c.id)}" data-sig="${esc(clipSig(c))}">
+    <div class="hd"><div><h3>${esc(c.title)}</h3><span class="small muted">${SOURCE[c.source] || ''} · ${fmtTime(c.start)} – ${fmtTime(c.end)} (${Math.round(c.end - c.start)} s)</span></div>
+      ${c.score ? `<span class="score" title="Potencial estimado">${c.score}</span>` : ''}</div>
+    ${c.reason ? `<p class="muted small" style="margin:0">${esc(c.reason)}</p>` : ''}
+    <div class="times">
+      <div><label>Inicio</label><div class="with"><input name="start" value="${fmtTime(c.start)}" inputmode="decimal" ${working ? 'disabled' : ''}><button class="btn sm" data-a="setstart" title="Usar posición actual del reproductor" ${working ? 'disabled' : ''}>⇤</button></div></div>
+      <div><label>Fin</label><div class="with"><input name="end" value="${fmtTime(c.end)}" inputmode="decimal" ${working ? 'disabled' : ''}><button class="btn sm" data-a="setend" title="Usar posición actual del reproductor" ${working ? 'disabled' : ''}>⇥</button></div></div>
+    </div>
+    <div class="opts">
+      <div><label>Formato vertical</label><select name="layout" ${working ? 'disabled' : ''}>
+        <option value="crop" ${c.layout === 'crop' ? 'selected' : ''}>Recortar centro</option>
+        <option value="blur" ${c.layout === 'blur' ? 'selected' : ''}>Fondo desenfocado</option></select></div>
+      <label class="check" title="${subsDisabled ? 'No hay transcripción para este video' : ''}"><input type="checkbox" name="subs" ${c.subtitles && !subsDisabled ? 'checked' : ''} ${subsDisabled || working ? 'disabled' : ''}> Subtítulos automáticos</label>
+    </div>
+    ${subsDisabled ? '<p class="small muted" style="margin:0">Subtítulos no disponibles para este video (sin transcripción).</p>' : `<div class="opts">
+      <div><label>Estilo de subtítulos</label><select name="cstyle" ${working ? 'disabled' : ''}>${Object.entries(state.config.captionStyles).map(([k, v]) => `<option value="${esc(k)}" ${c.captionStyle === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+      <div><label>Posición</label><select name="cpos" ${working ? 'disabled' : ''}><option value="bottom" ${c.captionPos === 'bottom' ? 'selected' : ''}>Abajo</option><option value="middle" ${c.captionPos === 'middle' ? 'selected' : ''}>Centro</option></select></div>
+    </div>`}
+    <div class="actions">
+      <button class="btn sm" data-a="preview">▶ Ver fragmento</button>
+      ${p.hasTranscript ? `<button class="btn sm" data-a="captions" ${working ? 'disabled' : ''}>Editar subtítulos</button>` : ''}
+      ${p.hasTranscript && state.config.ai.momentsAI ? `<button class="btn sm" data-a="copy">${c.postCopy ? 'Ver texto para publicar' : '✦ Texto para publicar'}</button>` : ''}
+      <button class="btn primary sm" data-a="render" ${working ? 'disabled' : ''}>${c.status === 'done' ? 'Volver a generar' : 'Generar clip'}</button>
+      <span style="flex:1"></span>
+      <button class="btn danger sm" data-a="delete" ${c.status === 'rendering' ? 'disabled' : ''}>Eliminar</button>
+    </div>
+    ${working ? `<div class="status"><span class="spin"></span>${esc(c.statusDetail || 'Procesando…')}</div>` : ''}
+    ${c.status === 'error' ? `<p class="notice" style="margin:0">${esc(c.statusDetail)}</p>` : ''}
+    ${c.status === 'done' ? `<div class="result"><video src="${esc(c.file)}?v=${c.renderedAt}" controls playsinline preload="metadata"></video>
+      <div><span class="chip ok">Clip listo</span><p class="small muted" style="margin:8px 0">MP4 vertical 9:16 · ${state.user.limits.resolution}p${c.subtitles ? ` · con subtítulos (${esc(state.config.captionStyles[c.captionStyle] || '')})` : ''}</p>
+      <a class="btn primary sm" href="${esc(c.file)}?download=1">Descargar MP4</a></div></div>` : ''}
+  </div>`;
+}
+
+async function onClipAction(e, p) {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  const card = b.closest('.clip');
+  const id = card.dataset.id;
+  const v = $('#player');
+  const a = b.dataset.a;
+  const start = parseTime(card.querySelector('[name=start]').value);
+  const end = parseTime(card.querySelector('[name=end]').value);
+  if (a === 'setstart' || a === 'setend') {
+    card.querySelector(`[name=${a === 'setstart' ? 'start' : 'end'}]`).value = fmtTime(v.currentTime);
+    return;
+  }
+  if (a === 'captions') {
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return toast('Revisa los tiempos (formato m:ss).', true);
+    let lines;
+    try { ({ lines } = await api('GET', `/api/clips/${id}/captions?start=${start}&end=${end}`)); } catch (err) { return toast(err.message, true); }
+    if (!lines.length) return toast('No hay voz transcrita en este tramo.', true);
+    formBox('Editar subtítulos', `<p class="muted small" style="margin:0 0 10px">Corrige el texto de cada frase. Los tiempos se mantienen; deja una frase vacía para quitarla. Los cambios se aplican a todos los clips de este video.</p>
+      <div class="caps">${lines.map((l, i) => `<label class="cap"><span class="small muted">${fmtTime(l.start)}</span><input name="t${i}" value="${esc(l.text)}" maxlength="300"></label>`).join('')}</div>`,
+    'Guardar subtítulos', async (f) => {
+      const texts = lines.map((_, i) => f[`t${i}`].value);
+      await api('PUT', `/api/clips/${id}/captions`, { start, end, texts });
+      toast(card.dataset.sig.startsWith('done') ? 'Subtítulos guardados. Vuelve a generar el clip para aplicarlos.' : 'Subtítulos guardados.');
+      return true;
+    }, true);
+    return;
+  }
+  if (a === 'copy') {
+    if (postCopies.has(id)) return showCopy(id, postCopies.get(id));
+    b.disabled = true; const label = b.textContent; b.innerHTML = '<span class="spin"></span>Escribiendo…';
+    try { await generateCopy(id); } catch (err) {
+      toast(err.message, true);
+      if (err.status === 429 && state.user.plan === 'free') location.hash = '#/planes';
+      b.textContent = label;
+    }
+    b.disabled = false;
+    return;
+  }
+  if (a === 'preview') {
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return toast('Revisa los tiempos (formato m:ss).', true);
+    v.currentTime = start; segmentStop = end;
+    v.play().catch(() => {});
+    v.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
+  if (a === 'delete') {
+    if (!(await confirmBox('¿Eliminar este clip?', 'Se borrará el momento y el video generado, si existe.', 'Eliminar'))) return;
+    try { await api('DELETE', `/api/clips/${id}`); card.remove(); toast('Clip eliminado.'); } catch (err) { toast(err.message, true); }
+    return;
+  }
+  if (a === 'render') {
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return toast('Revisa los tiempos (formato m:ss).', true);
+    b.disabled = true;
+    try {
+      await api('POST', `/api/clips/${id}/render`, {
+        start, end, layout: card.querySelector('[name=layout]').value,
+        subtitles: card.querySelector('[name=subs]').checked,
+        captionStyle: card.querySelector('[name=cstyle]')?.value,
+        captionPos: card.querySelector('[name=cpos]')?.value,
+      });
+      toast('Generando tu clip…');
+      viewProject(p.id);
+    } catch (err) {
+      b.disabled = false;
+      toast(err.message, true);
+      if (err.status === 402) location.hash = '#/planes';
+    }
+  }
+}
+
+// ---------------- Planes ----------------
+async function viewPlans() {
+  const cfg = state.config;
+  if (state.user) state.user = (await api('GET', '/api/me')).user;
+  const u = state.user;
+  const F = cfg.plans.free, P = cfg.plans.pro, B = cfg.billing;
+  const isPro = u?.plan === 'pro';
+  const sub = u?.subscription;
+  const feat = (L) => `<li>${L.videosPerMonth} videos al mes</li><li>Videos de hasta ${L.maxDurationSec / 60} min (${fmtMB(L.maxUploadBytes)})</li>
+    <li>Hasta ${L.maxClipsPerProject} clips por video</li><li>Exportación ${L.resolution}p</li><li>${L.watermark ? 'Con marca de agua' : 'Sin marca de agua'}</li><li>${L.retentionDays ? `Proyectos guardados ${L.retentionDays} días` : 'Proyectos guardados mientras tengas Pro'}</li><li>Subtítulos automáticos</li>`;
+  const proAction = (key) => {
+    if (!u) return '<a class="btn primary" href="#/registro" style="width:100%">Crear cuenta para suscribirte</a>';
+    if (isPro) return `<p class="small muted">${sub?.plan_key === key && sub?.status === 'ACTIVE' ? 'Tu plan actual.' : 'Ya tienes Pro activo.'}</p>`;
+    if (!cfg.paypal.enabled) return '<p class="notice" style="margin:0">Los pagos se habilitarán muy pronto en este servidor.</p>';
+    return `<div class="pp" id="pp-${key}"><span class="small muted">Cargando PayPal…</span></div>`;
+  };
+  view.innerHTML = `
+    <div style="text-align:center;max-width:640px;margin:0 auto 28px"><h1 style="font-size:clamp(30px,4vw,46px)">Planes simples para crecer en redes</h1>
+    <p class="muted">Empieza gratis. Pásate a Pro cuando quieras más videos, más duración y exportación sin marca de agua.</p></div>
+    ${isPro ? `<div class="card" style="max-width:720px;margin:0 auto 24px">
+      <h3>Tu suscripción Pro</h3>
+      <p class="muted" style="margin:0 0 12px">Acceso Pro hasta el <b style="color:var(--ink)">${fmtDate(u.proUntil)}</b>${sub ? ` · ${sub.plan_key === 'yearly' ? 'anual' : 'mensual'} · estado PayPal: ${esc(sub.status)}` : ''}</p>
+      ${sub?.status === 'ACTIVE' ? '<button class="btn danger sm" id="cancel">Cancelar renovación</button>' : '<p class="small muted" style="margin:0">La renovación está cancelada: conservas Pro hasta esa fecha.</p>'}</div>` : ''}
+    <div class="plans">
+      <div class="card plan"><h3>Gratis</h3><div class="price">US$0</div><ul>${feat(F)}</ul>
+        <div class="act">${u ? (isPro ? '' : '<span class="chip">Tu plan actual</span>') : '<a class="btn" href="#/registro" style="width:100%">Empezar gratis</a>'}</div></div>
+      <div class="card plan"><h3>Pro mensual</h3><div class="price">US$${B.monthly.price} <small>/ mes</small></div><ul>${feat(P)}</ul>
+        <div class="act">${proAction('monthly')}</div></div>
+      <div class="card plan hl"><span class="chip brand tag">Ahorra 33%</span><h3>Pro anual</h3><div class="price">US$${B.yearly.price} <small>/ año</small></div><ul>${feat(P)}</ul>
+        <div class="act">${proAction('yearly')}</div></div>
+    </div>
+    <p class="muted small" style="text-align:center;margin-top:20px">Pagos seguros con PayPal. Puedes cancelar la renovación cuando quieras y conservas Pro hasta el final del periodo pagado.</p>`;
+
+  $('#cancel')?.addEventListener('click', async () => {
+    if (!(await confirmBox('¿Cancelar la renovación?', 'No se te volverá a cobrar. Conservarás Pro hasta el final del periodo ya pagado.', 'Cancelar renovación'))) return;
+    try { const r = await api('POST', '/api/billing/cancel'); state.user = r.user; toast('Renovación cancelada.'); viewPlans(); } catch (e) { toast(e.message, true); }
+  });
+  if (u && !isPro && cfg.paypal.enabled) mountPayPal();
+}
+
+let paypalLoading = null;
+function loadPayPalSdk() {
+  if (window.paypal) return Promise.resolve(window.paypal);
+  if (paypalLoading) return paypalLoading;
+  paypalLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(state.config.paypal.clientId)}&vault=true&intent=subscription&locale=es_ES`;
+    s.onload = () => resolve(window.paypal);
+    s.onerror = () => { paypalLoading = null; reject(new Error('No se pudo cargar PayPal. Revisa tu conexión.')); };
+    document.head.append(s);
+  });
+  return paypalLoading;
+}
+
+async function mountPayPal() {
+  let pp;
+  try { pp = await loadPayPalSdk(); } catch (e) {
+    for (const k of ['monthly', 'yearly']) { const el = $(`#pp-${k}`); if (el) el.innerHTML = `<p class="notice" style="margin:0">${esc(e.message)}</p>`; }
+    return;
+  }
+  for (const key of ['monthly', 'yearly']) {
+    const el = $(`#pp-${key}`);
+    if (!el) continue;
+    el.innerHTML = '';
+    pp.Buttons({
+      style: { shape: 'rect', color: 'gold', layout: 'vertical', label: 'subscribe' },
+      createSubscription: async () => (await api('POST', '/api/billing/subscribe', { plan: key })).id,
+      onApprove: async (data) => {
+        el.innerHTML = '<div class="status"><span class="spin"></span>Verificando el pago con PayPal…</div>';
+        try {
+          const r = await api('POST', '/api/billing/confirm', { subscriptionId: data.subscriptionID });
+          state.user = r.user;
+          toast('¡Listo! Tu plan Pro está activo.');
+          viewPlans();
+        } catch (e) { toast(e.message, true); viewPlans(); }
+      },
+      onCancel: () => toast('Pago cancelado. No se realizó ningún cobro.', true),
+      onError: () => toast('PayPal no pudo completar la operación. Inténtalo de nuevo.', true),
+    }).render(el).catch(() => { el.innerHTML = '<p class="notice" style="margin:0">No se pudo mostrar el botón de PayPal.</p>'; });
+  }
+}
+
+// ---------------- Cuenta ----------------
+async function viewAccount() {
+  if (!state.user) return (location.hash = '#/entrar');
+  const { user } = await api('GET', '/api/me');
+  state.user = user;
+  view.innerHTML = `<div class="account"><h2>Tu cuenta</h2>
+    <div class="card" style="display:grid;gap:12px">
+      <div><span class="small muted">Nombre</span><div>${esc(user.name)}</div></div>
+      <div><span class="small muted">Correo</span><div>${esc(user.email)}</div></div>
+      <div><span class="small muted">Plan</span><div>${esc(user.planName)}${user.plan === 'pro' ? ` · hasta el ${fmtDate(user.proUntil)}` : ''} <a class="small" href="#/planes">Gestionar</a></div></div>
+      <div><span class="small muted">Uso este mes</span><div>${user.usage.videos} de ${user.limits.videosPerMonth} videos</div></div>
+      <div><button class="btn" id="logout">Cerrar sesión</button></div>
+    </div>
+    <div class="card"><h3>Cambiar contraseña</h3>
+      <form id="pw" novalidate>
+        <div class="field"><label for="cur">Contraseña actual</label><input id="cur" type="password" autocomplete="current-password" required></div>
+        <div class="field"><label for="np">Nueva contraseña</label><input id="np" type="password" autocomplete="new-password" minlength="8" required></div>
+        <p class="err" id="pwerr"></p><button class="btn">Guardar contraseña</button>
+      </form>
+    </div>
+    <div class="card"><h3>Eliminar cuenta</h3>
+      <p class="muted small">Se borran tu cuenta, tus videos y tus clips de forma permanente. Si tienes Pro, primero se cancela la renovación en PayPal.</p>
+      <form id="del" novalidate>
+        <div class="field"><label for="dpw">Confirma con tu contraseña</label><input id="dpw" type="password" autocomplete="current-password" required></div>
+        <p class="err" id="delerr"></p><button class="btn danger">Eliminar mi cuenta</button>
+      </form>
+    </div></div>`;
+  $('#logout').onclick = async () => {
+    await api('POST', '/api/auth/logout').catch(() => {});
+    state.user = null; renderNav(); location.hash = '#/';
+  };
+  $('#pw').onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.target.querySelector('button');
+    b.disabled = true; $('#pwerr').textContent = '';
+    try {
+      await api('POST', '/api/account/password', { currentPassword: $('#cur').value, newPassword: $('#np').value });
+      e.target.reset(); toast('Contraseña actualizada. Cerramos tus otras sesiones.');
+    } catch (err) { $('#pwerr').textContent = err.message; } finally { b.disabled = false; }
+  };
+  $('#del').onsubmit = async (e) => {
+    e.preventDefault();
+    if (!$('#dpw').value) { $('#delerr').textContent = 'Escribe tu contraseña.'; return; }
+    if (!(await confirmBox('¿Eliminar tu cuenta para siempre?', 'Perderás todos tus proyectos y clips. Esta acción no se puede deshacer.', 'Eliminar cuenta'))) return;
+    const b = e.target.querySelector('button');
+    b.disabled = true; $('#delerr').textContent = '';
+    try {
+      const r = await fetch('/api/account', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('#dpw').value }) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
+      state.user = null; renderNav(); toast('Tu cuenta fue eliminada.'); location.hash = '#/';
+    } catch (err) { $('#delerr').textContent = err.message; b.disabled = false; }
+  };
+}
+
+// ---------------- Administración ----------------
+async function viewAdmin() {
+  if (!state.user?.isAdmin) { view.innerHTML = '<div class="card empty">Página no encontrada.</div>'; return; }
+  const d = await api('GET', '/api/admin/stats');
+  const svc = (ok, name) => `<span class="chip ${ok ? 'ok' : 'warn'}">${name}: ${ok ? 'activo' : 'no configurado'}</span>`;
+  const kpi = (label, value, sub = '') => `<div class="card kpi"><span class="small muted">${label}</span><b>${value}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</div>`;
+  view.innerHTML = `<h2>Administración</h2>
+    <div class="actions" style="margin-bottom:16px">${svc(d.services.transcription, 'Transcripción')}${svc(d.services.momentsAI, 'IA momentos')}${svc(d.services.paypal, 'PayPal')}${svc(d.services.mail, 'Correo')}</div>
+    <div class="kpis">
+      ${kpi('Ingreso mensual recurrente (estimado)', `US$${d.mrrUsd.toFixed(2)}`, `${d.activeSubscriptions.monthly} mensuales · ${d.activeSubscriptions.yearly} anuales`)}
+      ${kpi('Usuarios', d.users, `${d.newUsers7d} nuevos en 7 días · ${d.proUsers} Pro`)}
+      ${kpi('Videos este mes', d.videosThisMonth, `${d.clipsRendered} clips generados en total`)}
+      ${kpi('En proceso', d.queue.analyzing + d.queue.rendering, `${d.queue.analyzing} análisis · ${d.queue.rendering} renders`)}
+      ${kpi('Almacenamiento', fmtMB(d.storageBytes))}
+    </div>
+    <h3 style="margin-top:28px">Últimos usuarios</h3>
+    <div class="card scroll" style="padding:0"><table><thead><tr><th>Correo</th><th>Nombre</th><th>Plan</th><th class="num">Proyectos</th><th>Alta</th></tr></thead><tbody>
+      ${d.recentUsers.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.name)}</td><td>${u.plan === 'pro' ? '<span class="chip brand">Pro</span>' : 'Gratis'}</td><td class="num">${u.projects}</td><td>${fmtDate(u.createdAt)}</td></tr>`).join('')}
+    </tbody></table></div>
+    <h3 style="margin-top:28px">Errores recientes</h3>
+    ${d.recentErrors.length ? `<div class="card scroll" style="padding:0"><table><thead><tr><th>Tipo</th><th>Nombre</th><th>Detalle</th><th>Fecha</th></tr></thead><tbody>
+      ${d.recentErrors.map((e) => `<tr><td>${esc(e.kind)}</td><td>${esc(e.title)}</td><td class="small">${esc(e.detail)}</td><td>${fmtDate(e.at)}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="card empty">Sin errores recientes.</div>'}`;
+}
+
+// ---------------- Páginas legales ----------------
+function viewLegal(kind) {
+  const L = state.config.legal;
+  const contact = L.email ? `<a href="mailto:${esc(L.email)}">${esc(L.email)}</a>` : 'el formulario de contacto del sitio';
+  const html = LEGAL[kind]?.({ name: esc(L.name), contact, country: esc(L.country), plans: state.config });
+  view.innerHTML = html ? `<article class="legal">${html}<p class="muted small">Última actualización: ${LEGAL_UPDATED}</p></article>` : '';
+}
+
+// ---------------- Enrutador ----------------
+function schedule(fn, ms) {
+  clearTimeout(state.poll);
+  const hash = location.hash;
+  state.poll = setTimeout(() => { if (location.hash === hash && document.visibilityState !== 'hidden') fn(); else if (location.hash === hash) schedule(fn, ms); }, ms);
+}
+
+async function route() {
+  clearTimeout(state.poll);
+  segmentStop = null;
+  const [path] = location.hash.replace(/^#/, '').split('?');
+  const parts = path.split('/').filter(Boolean);
+  renderNav();
+  view.style.animation = 'none'; void view.offsetWidth; view.style.animation = '';
+  try {
+    if (!parts.length) viewHome();
+    else if (parts[0] === 'entrar' || parts[0] === 'registro') viewAuth(parts[0]);
+    else if (parts[0] === 'panel') await viewDashboard();
+    else if (parts[0] === 'proyecto' && parts[1]) await viewProject(parts[1]);
+    else if (parts[0] === 'planes') await viewPlans();
+    else if (parts[0] === 'cuenta') await viewAccount();
+    else if (parts[0] === 'recuperar') viewForgot();
+    else if (parts[0] === 'admin') await viewAdmin();
+    else if (parts[0] === 'restablecer' && parts[1]) viewReset(parts[1]);
+    else if (parts[0] === 'verificar' && parts[1]) await viewVerify(parts[1]);
+    else if (['terminos', 'privacidad', 'reembolsos'].includes(parts[0])) viewLegal(parts[0]);
+    else view.innerHTML = '<div class="card empty">Página no encontrada. <a href="#/">Ir al inicio</a></div>';
+  } catch (e) {
+    if (e.status === 401) { location.hash = '#/entrar'; return; }
+    view.innerHTML = `<div class="card empty">${esc(e.message)}</div>`;
+  }
+  window.scrollTo({ top: 0 });
+}
+
+(async function init() {
+  $('#year').textContent = new Date().getFullYear();
+  state.config = await api('GET', '/api/config');
+  try { state.user = (await api('GET', '/api/me')).user; } catch { state.user = null; }
+  window.addEventListener('hashchange', route);
+  route();
+})();

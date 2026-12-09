@@ -1,0 +1,35 @@
+# Producción en un VPS: VIRALCLIP AI + Caddy (HTTPS automático con Let's Encrypt).
+# 1) Apunta el DNS de tu dominio a la IP del servidor.
+# 2) Crea .env (ver .env.example) con NODE_ENV=production y PUBLIC_URL=https://tudominio.com
+# 3) DOMAIN=tudominio.com docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 40s # da tiempo a terminar los renders en curso (SHUTDOWN_TIMEOUT_MS=25000)
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      PORT: "3000"
+    volumes:
+      - viralclip-data:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Define DOMAIN=tudominio.com}
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:3000
+    volumes:
+      - caddy-data:/data
+
+volumes:
+  viralclip-data:
+  caddy-data:
