@@ -437,7 +437,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   app.post('/api/clips/:id/copy', requireUser, aiLimit, asyncH(async (req, res) => {
     const c = ownClip(req);
     const p = db.prepare('SELECT * FROM projects WHERE id=?').get(c.project_id);
-    if (!cfg.anthropic.apiKey) fail(503, 'La IA no está configurada en este servidor.');
+    if (!aiStatus(cfg).momentsAI) fail(503, 'La IA no está configurada en este servidor.');
     const t = p.transcript_json ? JSON.parse(p.transcript_json) : null;
     const text = (t?.words || []).filter((w) => w.end > c.start_sec && w.start < c.end_sec).map((w) => w.word.trim()).join(' ');
     if (!text) fail(409, 'Este clip no tiene voz transcrita: no hay contenido para escribir el texto.');

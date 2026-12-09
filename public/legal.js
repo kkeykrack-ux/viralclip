@@ -5,6 +5,20 @@ export const LEGAL_UPDATED = '9 de diciembre de 2026';
 
 const pro = (cfg) => `US$${cfg.billing.monthly.price} al mes o US$${cfg.billing.yearly.price} al año`;
 
+// Proveedores de IA que intervienen según la configuración real del servidor.
+const COMPANY = { OpenAI: 'OpenAI', Groq: 'Groq', Claude: 'Anthropic' };
+function aiProviders(cfg) {
+  const t = cfg?.ai?.transcriptionProvider, a = cfg?.ai?.aiProvider;
+  const items = [];
+  if (t) items.push(`<li><b>${COMPANY[t]}:</b> recibe el audio de tus videos para transcribirlo (subtítulos).</li>`);
+  if (a) {
+    const use = 'recibe la transcripción con marcas de tiempo para elegir los mejores momentos y, si lo pides, el texto de un clip para escribir el título, la descripción y los hashtags';
+    if (a === t) items[0] = `<li><b>${COMPANY[a]}:</b> recibe el audio de tus videos para transcribirlo (subtítulos) y ${use.replace('recibe ', '')}.</li>`;
+    else items.push(`<li><b>${COMPANY[a]}:</b> ${use}.</li>`);
+  }
+  return items.join('\n      ');
+}
+
 export const LEGAL = {
   terminos: ({ name, contact, country, plans }) => `
     <h1>Términos del servicio</h1>
@@ -31,7 +45,7 @@ export const LEGAL = {
     <h2>8. Cambios y contacto</h2>
     <p>Si cambiamos estos términos te lo avisaremos con antelación razonable. Para cualquier consulta escribe a ${contact}.</p>`,
 
-  privacidad: ({ name, contact }) => `
+  privacidad: ({ name, contact, plans: cfg }) => `
     <h1>Política de privacidad</h1>
     <p>${name} es responsable del tratamiento de los datos personales que se recogen en VIRALCLIP AI.</p>
     <h2>Qué datos tratamos</h2>
@@ -45,8 +59,7 @@ export const LEGAL = {
     <p>Para prestarte el Servicio (procesar tus videos y entregarte los clips), gestionar tu suscripción, enviarte correos necesarios (como confirmar tu correo o restablecer tu contraseña) y proteger la plataforma frente a abusos. No vendemos tus datos.</p>
     <h2>Proveedores que intervienen</h2>
     <ul>
-      <li><b>OpenAI:</b> recibe el audio de tus videos para transcribirlo (subtítulos).</li>
-      <li><b>Anthropic:</b> recibe la transcripción con marcas de tiempo para elegir los mejores momentos y, si lo pides, el texto de un clip para escribir el título, la descripción y los hashtags.</li>
+      ${aiProviders(cfg)}
       <li><b>PayPal:</b> procesa los pagos de las suscripciones.</li>
       <li><b>Proveedor de alojamiento y de correo electrónico:</b> almacenan los datos y envían los correos del Servicio.</li>
     </ul>

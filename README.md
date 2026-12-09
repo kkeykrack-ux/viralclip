@@ -76,7 +76,9 @@ Sin claves, la app funciona igual (subir, detectar por audio, recortar, 9:16, de
 1. **Claude (momentos):** crea una clave en https://console.anthropic.com → `ANTHROPIC_API_KEY=...`
 2. **Whisper (transcripción y subtítulos):** crea una clave en https://platform.openai.com/api-keys → `OPENAI_API_KEY=...`
 
-La detección con IA necesita las dos: Claude trabaja sobre la transcripción. Con solo OpenAI hay subtítulos, pero los momentos se detectan por audio.
+**Opción gratuita para empezar — Groq:** crea una clave en https://console.groq.com (API Keys) y ponla en `GROQ_API_KEY=...`. Groq ofrece Whisper y Llama con un nivel gratuito con límites diarios (consulta los límites actuales en su consola). Con solo esa clave la plataforma transcribe, pone subtítulos, elige momentos con IA y escribe los textos para publicar. Si más adelante añades `OPENAI_API_KEY` o `ANTHROPIC_API_KEY`, esos proveedores pasan a usarse para su parte y Groq queda para el resto. La página de Privacidad nombra automáticamente a los proveedores que estén en uso. Si Groq no devuelve tiempos por palabra, se reparten dentro de los tiempos reales de cada frase. Con el nivel gratuito, los videos largos pueden tardar más o fallar al alcanzar el límite diario: el error se muestra tal cual al usuario.
+
+La detección con IA necesita transcripción y un modelo de lenguaje: Claude (o Llama vía Groq) trabaja sobre la transcripción. Con solo OpenAI hay subtítulos, pero los momentos se detectan por audio.
 
 Coste aproximado por video de 30 min: transcripción ≈ US$0.18 (Whisper a US$0.006/min). Claude, con unos 8 000 tokens de transcripción, ≈ US$0.04–0.06. Revisa los precios actuales de cada proveedor.
 
@@ -107,7 +109,8 @@ Configura cualquier proveedor SMTP (Brevo, SendGrid, Amazon SES, Mailgun…) en 
 ## Pruebas
 
 ```bash
-npm test          # 30 pruebas (incluye verificación de correo, texto con IA y su límite diario, healthz, disco lleno,
+npm test          # 33 pruebas (incluye Groq como alternativa gratuita)
+                  # (también: verificación de correo, texto con IA y su límite diario, healthz, disco lleno,
                   # copias de seguridad, apagado ordenado, SEO, estilos de subtítulos, ZIP validado con Python, prioridad Pro,
                   # edición de subtítulos, administración y retención): auth, CSRF, límite de intentos, subida, análisis, render real con ffmpeg,
                   # límites, permisos entre usuarios, recuperación y cambio de contraseña,
@@ -191,7 +194,7 @@ src/
   app.js         rutas HTTP (auth, proyectos, clips, pagos, webhook) y cabeceras de seguridad
   auth.js        contraseñas, sesiones, CSRF, límite de intentos
   media.js       ffprobe/ffmpeg: miniaturas, audio, análisis de energía, subtítulos ASS, render 9:16
-  ai.js          OpenAI Whisper (transcripción) + Claude (selección de momentos y texto para publicar)
+  ai.js          transcripción (OpenAI o Groq) + modelo de lenguaje (Claude o Llama vía Groq) para momentos y textos
   jobs.js        cola de análisis y render
   paypal.js      API de PayPal Subscriptions y verificación
   mailer.js      correo SMTP (verificación y recuperar contraseña)

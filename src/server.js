@@ -50,8 +50,8 @@ if (cfg.backupIntervalHours > 0) {
 const server = app.listen(cfg.port, () => {
   const ai = aiStatus(cfg);
   console.log(`VIRALCLIP AI escuchando en ${cfg.publicUrl} (puerto ${cfg.port})`);
-  console.log(`  Transcripción/subtítulos (OpenAI): ${ai.transcription ? 'activo' : 'NO configurado'}`);
-  console.log(`  Detección de momentos con IA (Claude): ${ai.momentsAI ? 'activo' : 'NO configurado → análisis de audio'}`);
+  console.log(`  Transcripción/subtítulos: ${ai.transcription ? `activo (${ai.transcriptionProvider})` : 'NO configurado'}`);
+  console.log(`  IA para momentos y textos: ${ai.momentsAI ? `activo (${ai.aiProvider})` : 'NO configurado → análisis de audio'}`);
   console.log(`  Correo (verificación y recuperar contraseña): ${mailer ? 'activo' : 'NO configurado → cuentas sin verificar correo'}`);
   console.log(`  Pagos PayPal (${cfg.paypal.env}): ${paypalReady(cfg) ? 'activo' : 'NO configurado'}`);
 });

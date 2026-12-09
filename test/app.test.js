@@ -162,7 +162,7 @@ test('límites del plan gratis: 3 videos al mes, también tras borrar', async ()
 
 test('configuración pública indica servicios no configurados', async () => {
   const r = await client(ctx.base).get('/api/config');
-  assert.deepEqual(r.body.ai, { transcription: false, momentsAI: false });
+  assert.deepEqual(r.body.ai, { transcription: false, momentsAI: false, transcriptionProvider: null, aiProvider: null });
   assert.equal(r.body.paypal.enabled, false);
   assert.equal(r.body.billing.monthly.price, '9.99');
   assert.equal(r.body.billing.yearly.price, '79.99');

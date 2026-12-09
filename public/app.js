@@ -672,7 +672,7 @@ async function viewAdmin() {
   const svc = (ok, name) => `<span class="chip ${ok ? 'ok' : 'warn'}">${name}: ${ok ? 'activo' : 'no configurado'}</span>`;
   const kpi = (label, value, sub = '') => `<div class="card kpi"><span class="small muted">${label}</span><b>${value}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</div>`;
   view.innerHTML = `<h2>Administración</h2>
-    <div class="actions" style="margin-bottom:16px">${svc(d.services.transcription, 'Transcripción')}${svc(d.services.momentsAI, 'IA momentos')}${svc(d.services.paypal, 'PayPal')}${svc(d.services.mail, 'Correo')}</div>
+    <div class="actions" style="margin-bottom:16px">${svc(d.services.transcription, `Transcripción${d.services.transcriptionProvider ? ` (${esc(d.services.transcriptionProvider)})` : ''}`)}${svc(d.services.momentsAI, `IA momentos${d.services.aiProvider ? ` (${esc(d.services.aiProvider)})` : ''}`)}${svc(d.services.paypal, 'PayPal')}${svc(d.services.mail, 'Correo')}</div>
     <div class="kpis">
       ${kpi('Ingreso mensual recurrente (estimado)', `US$${d.mrrUsd.toFixed(2)}`, `${d.activeSubscriptions.monthly} mensuales · ${d.activeSubscriptions.yearly} anuales`)}
       ${kpi('Usuarios', d.users, `${d.newUsers7d} nuevos en 7 días · ${d.proUsers} Pro`)}
