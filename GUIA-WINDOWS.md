@@ -13,14 +13,22 @@ que puedes abrir desde el teléfono o enviar a otras personas. No cuesta nada.
 Abre **PowerShell**: pulsa la tecla Windows, escribe `PowerShell` y pulsa Enter. Copia y pega estas líneas
 una por una, pulsando Enter después de cada una. Acepta lo que te pregunte (escribe `Y` si lo pide).
 
+Primero **Node.js 22**: abre https://nodejs.org/dist/latest-v22.x/ en el navegador, descarga el archivo
+que termina en **`-x64.msi`** y ábrelo (Siguiente, Siguiente… Instalar). Después, en PowerShell:
+
 ```powershell
-winget install --id OpenJS.NodeJS.LTS -e
 winget install --id Gyan.FFmpeg -e
 winget install --id Git.Git -e
 winget install --id Cloudflare.cloudflared -e
 ```
 
 Cuando terminen, **cierra PowerShell y vuelve a abrirlo** (así reconoce los programas nuevos).
+
+> **Importante:** VIRALCLIP está probado con **Node.js 22**. Con versiones más nuevas (por ejemplo la 26)
+> falla la instalación de su base de datos. Comprueba la versión con `node --version`: debe empezar por `v22`.
+> Si ya tienes otra versión que usan otros proyectos, no la desinstales: descarga el ZIP de Node 22 para Windows
+> desde https://nodejs.org/dist/latest-v22.x/ (archivo `node-v22…-win-x64.zip`), descomprímelo dentro de la carpeta
+> del proyecto y usa ese `node.exe` y `npm.cmd` solo para VIRALCLIP.
 
 ## 2. Descargar el proyecto (una sola vez)
 
@@ -77,7 +85,7 @@ npm install
 |---|---|
 | `winget no se reconoce…` | Actualiza «Instalador de aplicación» desde Microsoft Store y vuelve a abrir PowerShell. |
 | `node`, `git`, `ffmpeg` o `cloudflared` «no se reconoce» | Cierra y vuelve a abrir PowerShell. Si sigue, reinicia la computadora. |
-| `npm install` falla con `better-sqlite3` o `node-gyp` | Tu versión de Node.js es más nueva que la que admite la base de datos. Ejecuta `winget uninstall --id OpenJS.NodeJS.LTS`, instala la 22 desde https://nodejs.org/en/download (Windows Installer, versión 22) y repite `npm install`. |
+| `npm install` falla con `better-sqlite3` o `node-gyp` | Tu Node.js no es la versión 22. Sigue la nota «Importante» del paso 1. |
 | «ffmpeg/ffprobe no están instalados» | Ejecuta `winget install --id Gyan.FFmpeg -e` y vuelve a abrir PowerShell. |
 | La dirección no abre | Espera 30 segundos y recarga. Revisa que la ventana de PowerShell siga abierta. |
 
