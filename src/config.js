@@ -5,7 +5,7 @@ import path from 'node:path';
 // Carga mínima de un archivo .env (sin dependencias). No sobrescribe variables ya definidas.
 export function loadDotEnv(file = path.resolve('.env')) {
   if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+  for (const line of fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
     if (!m || line.trim().startsWith('#')) continue;
     let v = m[2];

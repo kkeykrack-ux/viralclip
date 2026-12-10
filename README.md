@@ -121,6 +121,10 @@ npm run test:e2e  # recorrido completo en Chromium, con servidor SMTP local real
 
 Las pruebas generan un video real con ffmpeg y comprueban el MP4 resultante: 720×1280, duración correcta y audio. Las APIs de OpenAI, Anthropic y PayPal se simulan **solo dentro de las pruebas**, imitando sus respuestas documentadas. Antes de cobrar, haz una compra real en Sandbox y un análisis con tus claves reales.
 
+## Probar gratis desde tu computadora (Windows, macOS o Linux)
+
+`npm run compartir` arranca la plataforma y la publica con una dirección `https://…trycloudflare.com` gratuita (Cloudflare Quick Tunnel, sin cuenta). Necesita `cloudflared` instalado. La dirección cambia en cada arranque y solo funciona mientras la computadora esté encendida: sirve para probar y enseñar, no para clientes. Paso a paso para Windows: **[GUIA-WINDOWS.md](GUIA-WINDOWS.md)**.
+
 ## Publicar en producción
 
 Recomendado: un VPS Linux (2–4 vCPU, 4–8 GB de RAM y suficiente disco para los videos) con dominio y HTTPS.
@@ -205,7 +209,7 @@ src/
   db.js          esquema SQLite
 public/          interfaz (HTML/CSS/JS sin dependencias), logo.svg, og.jpg (imagen para compartir), legal.js (textos legales)
 Dockerfile, docker-compose.yml
-scripts/paypal-setup.js, scripts/backup.js
+scripts/paypal-setup.js, scripts/backup.js, scripts/compartir.js (túnel gratuito)
 test/            pruebas automáticas y E2E
 ```
 

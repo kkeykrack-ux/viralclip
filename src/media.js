@@ -185,7 +185,7 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Main,DejaVu Sans,${fs},${st.primary},${st.secondary},${outline},&H80000000,-1,0,0,0,100,100,0,0,${border},${outW},${st.box ? 0 : Math.round(fs / 18)},${align},${Math.round(W * 0.08)},${Math.round(W * 0.08)},${marginV},1
+Style: Main,${ASS_FONT},${fs},${st.primary},${st.secondary},${outline},&H80000000,-1,0,0,0,100,100,0,0,${border},${outW},${st.box ? 0 : Math.round(fs / 18)},${align},${Math.round(W * 0.08)},${Math.round(W * 0.08)},${marginV},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -202,6 +202,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   return head + ev.join('\n') + '\n';
 }
 
+// Fuentes: DejaVu Sans en Linux/Docker; en Windows, Arial del sistema (FONT_FILE permite elegir otra).
+const IS_WIN = process.platform === 'win32';
+const ASS_FONT = IS_WIN ? 'Arial' : 'DejaVu Sans';
+const fontArg = () => {
+  const file = process.env.FONT_FILE || (IS_WIN ? `${process.env.WINDIR || 'C:\\Windows'}\\Fonts\\arialbd.ttf` : '');
+  return file ? `fontfile='${filterPath(file)}'` : "font='DejaVu Sans'";
+};
 const filterPath = (p) => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 
 export function clipFilter({ W, H, layout, assFile, watermark }) {
@@ -210,7 +217,7 @@ export function clipFilter({ W, H, layout, assFile, watermark }) {
       `[b]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`
     : `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
   if (assFile) g += `,ass='${filterPath(assFile)}'`;
-  if (watermark) g += `,drawtext=font='DejaVu Sans':text='VIRALCLIP AI':fontcolor=white@0.7:fontsize=${Math.round(H / 42)}:borderw=2:bordercolor=black@0.45:x=(w-text_w)/2:y=h*0.05`;
+  if (watermark) g += `,drawtext=${fontArg()}:text='VIRALCLIP AI':fontcolor=white@0.7:fontsize=${Math.round(H / 42)}:borderw=2:bordercolor=black@0.45:x=(w-text_w)/2:y=h*0.05`;
   return g + '[v]';
 }
 
