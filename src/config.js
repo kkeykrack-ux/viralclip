@@ -42,13 +42,13 @@ export function getConfig(env = process.env) {
       baseURL: (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''),
       transcribeModel: env.OPENAI_TRANSCRIBE_MODEL || 'whisper-1',
     },
-    // Groq: alternativa con nivel gratuito (Whisper para transcribir y Llama para elegir momentos y escribir textos).
+    // Groq: alternativa con nivel gratuito (Whisper para transcribir y un modelo abierto (gpt-oss) para elegir momentos y escribir textos).
     // Se usa solo para lo que no tenga configurado su proveedor principal (OpenAI / Anthropic).
     groq: {
       apiKey: env.GROQ_API_KEY || '',
       baseURL: (env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
       transcribeModel: env.GROQ_TRANSCRIBE_MODEL || 'whisper-large-v3-turbo',
-      chatModel: env.GROQ_CHAT_MODEL || 'llama-3.3-70b-versatile',
+      chatModel: env.GROQ_CHAT_MODEL || 'openai/gpt-oss-120b',
     },
     smtp: {
       host: env.SMTP_HOST || '',
@@ -80,7 +80,7 @@ export function transcriber(cfg) {
   if (cfg.groq.apiKey) return { name: 'Groq', apiKey: cfg.groq.apiKey, baseURL: cfg.groq.baseURL, model: cfg.groq.transcribeModel };
   return null;
 }
-// Proveedor del modelo de lenguaje: Claude si hay clave; si no, Llama vía Groq.
+// Proveedor del modelo de lenguaje: Claude si hay clave; si no, un modelo abierto vía Groq.
 export function llm(cfg) {
   if (cfg.anthropic.apiKey) return { name: 'Claude', kind: 'anthropic', model: cfg.anthropic.model };
   if (cfg.groq.apiKey) return { name: 'Groq', kind: 'openai-chat', apiKey: cfg.groq.apiKey, baseURL: cfg.groq.baseURL, model: cfg.groq.chatModel };

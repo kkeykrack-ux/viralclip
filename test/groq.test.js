@@ -1,4 +1,4 @@
-// Alternativa gratuita: Groq (Whisper + Llama) con su API compatible con OpenAI.
+// Alternativa gratuita: Groq (Whisper + gpt-oss) con su API compatible con OpenAI.
 // El servidor de Groq se simula SOLO en esta prueba, imitando sus respuestas documentadas.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ before(async () => {
       return { body: { language: 'Spanish', duration: 90, text: '…', segments } };
     }
     assert.equal(req.url, '/openai/v1/chat/completions');
-    assert.equal(body.model, 'llama-3.3-70b-versatile');
+    assert.equal(body.model, 'openai/gpt-oss-120b');
     assert.deepEqual(body.response_format, { type: 'json_object' });
     assert.match(body.messages[0].content, /JSON Schema/);
     seen.chat.push(body.messages[1].content);

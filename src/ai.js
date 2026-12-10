@@ -1,6 +1,6 @@
 // Servicios de IA reales vía API:
 //  - Transcripción con marcas de tiempo por palabra: OpenAI (whisper-1) o, como alternativa gratuita, Groq (Whisper).
-//  - Selección de los mejores momentos y texto para publicar: Claude (Anthropic) o, como alternativa, Llama vía Groq.
+//  - Selección de los mejores momentos y texto para publicar: Claude (Anthropic) o, como alternativa, un modelo abierto vía Groq (gpt-oss).
 // Si falta una clave, la función correspondiente lanza un error explícito: nunca se simula.
 import fs from 'node:fs';
 import path from 'node:path';
