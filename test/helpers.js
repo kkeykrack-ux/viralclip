@@ -93,7 +93,7 @@ export async function mockServer(handler) {
       console.error('[mock] aserción fallida:', e.message);
       out = { status: 418, body: { error: e.message } };
     }
-    res.writeHead(out.status || 200, { 'content-type': 'application/json' });
+    res.writeHead(out.status || 200, { 'content-type': 'application/json', ...(out.headers || {}) });
     res.end(JSON.stringify(out.body ?? {}));
   });
   await new Promise((r) => server.listen(0, r));

@@ -76,7 +76,7 @@ Sin claves, la app funciona igual (subir, detectar por audio, recortar, 9:16, de
 1. **Claude (momentos):** crea una clave en https://console.anthropic.com → `ANTHROPIC_API_KEY=...`
 2. **Whisper (transcripción y subtítulos):** crea una clave en https://platform.openai.com/api-keys → `OPENAI_API_KEY=...`
 
-**Opción gratuita para empezar — Groq:** crea una clave en https://console.groq.com (API Keys) y ponla en `GROQ_API_KEY=...`. Groq ofrece Whisper y modelos abiertos (por defecto `openai/gpt-oss-120b`) con un nivel gratuito con límites diarios (consulta los límites actuales en su consola). Con solo esa clave la plataforma transcribe, pone subtítulos, elige momentos con IA y escribe los textos para publicar. Si más adelante añades `OPENAI_API_KEY` o `ANTHROPIC_API_KEY`, esos proveedores pasan a usarse para su parte y Groq queda para el resto. La página de Privacidad nombra automáticamente a los proveedores que estén en uso. Si Groq no devuelve tiempos por palabra, se reparten dentro de los tiempos reales de cada frase. Con el nivel gratuito, los videos largos pueden tardar más o fallar al alcanzar el límite diario: el error se muestra tal cual al usuario.
+**Opción gratuita para empezar — Groq:** crea una clave en https://console.groq.com (API Keys) y ponla en `GROQ_API_KEY=...`. Groq ofrece Whisper y modelos abiertos (por defecto `openai/gpt-oss-120b`) con un nivel gratuito con límites diarios (consulta los límites actuales en su consola). Con solo esa clave la plataforma transcribe, pone subtítulos, elige momentos con IA y escribe los textos para publicar. Si más adelante añades `OPENAI_API_KEY` o `ANTHROPIC_API_KEY`, esos proveedores pasan a usarse para su parte y Groq queda para el resto. La página de Privacidad nombra automáticamente a los proveedores que estén en uso. Si Groq no devuelve tiempos por palabra, se reparten dentro de los tiempos reales de cada frase. Si el proveedor de IA falla o alcanza su límite de uso, el proyecto no se pierde: se usa el análisis de audio, el usuario ve un mensaje claro y puede pulsar «Reintentar con IA» más tarde (reutiliza la transcripción si ya existe y no consume cupo mensual).
 
 La detección con IA necesita transcripción y un modelo de lenguaje: Claude (o el modelo de Groq) trabaja sobre la transcripción. Con solo OpenAI hay subtítulos, pero los momentos se detectan por audio.
 
@@ -109,7 +109,7 @@ Configura cualquier proveedor SMTP (Brevo, SendGrid, Amazon SES, Mailgun…) en 
 ## Pruebas
 
 ```bash
-npm test          # 33 pruebas (incluye Groq como alternativa gratuita)
+npm test          # 34 pruebas (incluye Groq como alternativa gratuita y su límite de uso)
                   # (también: verificación de correo, texto con IA y su límite diario, healthz, disco lleno,
                   # copias de seguridad, apagado ordenado, SEO, estilos de subtítulos, ZIP validado con Python, prioridad Pro,
                   # edición de subtítulos, administración y retención): auth, CSRF, límite de intentos, subida, análisis, render real con ffmpeg,

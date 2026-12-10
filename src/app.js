@@ -17,7 +17,7 @@ import { resetEmail, verifyEmail } from './mailer.js';
 import { writeZip } from './zip.js';
 import { freeDiskMB } from './backup.js';
 import { run } from './media.js';
-import { writePostCopy, NotConfiguredError } from './ai.js';
+import { writePostCopy, NotConfiguredError, friendlyAiError } from './ai.js';
 import crypto from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -315,6 +315,22 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     res.json({ project: projectOut(p, req.user), clips: clips.map(clipOut) });
   });
 
+  // Reintentar el análisis con IA (p. ej. tras un límite de uso del proveedor). No consume cupo mensual:
+  // el video ya se contó al subirlo. Reutiliza la transcripción si ya existe.
+  const reanalyzeLimit = rateLimit({ windowMs: 10 * 60e3, max: 5 });
+  app.post('/api/projects/:id/reanalyze', requireUser, reanalyzeLimit, (req, res) => {
+    const p = ownProject(req);
+    if (!aiStatus(cfg).momentsAI && !aiStatus(cfg).transcription) fail(503, 'La IA no está configurada en este servidor.');
+    if (p.status === 'queued' || p.status === 'analyzing') fail(409, 'Este video ya se está analizando.');
+    if (p.status === 'ready' && p.detection_method === 'ai') fail(409, 'Los momentos de este video ya los eligió la IA.');
+    if (db.prepare("SELECT 1 FROM clips WHERE project_id=? AND status IN ('queued','rendering')").get(p.id)) {
+      fail(409, 'Espera a que terminen de generarse los clips.');
+    }
+    db.prepare("UPDATE projects SET status='queued', status_detail='En cola para reanalizar con IA…' WHERE id=?").run(p.id);
+    queue.push('analyze', p.id);
+    res.json({ project: projectOut(db.prepare('SELECT * FROM projects WHERE id=?').get(p.id), req.user) });
+  });
+
   app.patch('/api/projects/:id', requireUser, (req, res) => {
     const p = ownProject(req);
     const title = String(req.body?.title || '').trim().slice(0, 120);
@@ -456,7 +472,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
       db.prepare('UPDATE ai_usage SET n=MAX(n-1,0) WHERE user_id=? AND day=?').run(req.user.id, day);
       if (e instanceof NotConfiguredError) fail(503, e.message);
       log.error('[ia] texto para publicar', e.message);
-      fail(502, 'La IA no respondió correctamente. Inténtalo de nuevo en unos segundos.');
+      fail(e.status === 429 ? 503 : 502, friendlyAiError(e));
     }
     db.prepare('UPDATE clips SET post_copy=? WHERE id=?').run(JSON.stringify(copy), c.id);
     res.json({ copy, remaining: plan.aiCopyPerDay - used - 1 });

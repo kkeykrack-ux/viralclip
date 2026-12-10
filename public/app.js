@@ -319,8 +319,9 @@ async function viewProject(id) {
   if (busy || p.status === 'error') {
     view.innerHTML = head + (busy
       ? `<div class="card analyzing"><span class="spin big"></span><h3>${esc(p.statusDetail || 'Procesando…')}</h3><p class="muted">Puedes salir de esta página: el análisis sigue en el servidor.</p></div>`
-      : `<div class="card"><p class="notice">${esc(p.statusDetail)}</p></div>`);
+      : `<div class="card"><p class="notice">${esc(p.statusDetail)}</p>${canRetryAI(p) ? '<button class="btn primary sm" id="reai">↻ Reintentar análisis</button>' : ''}</div>`);
     bindDeleteProject(p);
+    bindRetryAI(p);
     if (busy) schedule(() => viewProject(id), 2500);
     return;
   }
@@ -341,7 +342,7 @@ async function viewProject(id) {
     }
   } else {
     view.innerHTML = head + `
-    ${p.statusDetail ? `<p class="notice info">${esc(p.statusDetail)}</p>` : ''}
+    ${p.statusDetail || canRetryAI(p) ? `<div class="notice info retry">${p.statusDetail ? `<span>${esc(p.statusDetail)}</span>` : '<span>Estos momentos se eligieron por análisis de audio.</span>'}${canRetryAI(p) ? '<button class="btn sm" id="reai">✦ Reintentar con IA</button>' : ''}</div>` : ''}
     <div class="workspace">
       <div class="player card">
         <video id="player" data-id="${esc(p.id)}" src="/api/projects/${esc(p.id)}/video" controls preload="metadata" playsinline></video>
@@ -364,11 +365,28 @@ async function viewProject(id) {
     };
     $('#cliplist').addEventListener('click', (e) => onClipAction(e, p));
     bindDeleteProject(p);
+    bindRetryAI(p);
   }
   const zb = $('#zipbox');
   const nDone = clips.filter((c) => c.status === 'done').length;
   if (zb) zb.innerHTML = nDone > 1 ? `<a class="btn sm" href="/api/projects/${esc(p.id)}/clips.zip">Descargar todos (${nDone}) · ZIP</a>` : '';
   if (clips.some((c) => c.status === 'queued' || c.status === 'rendering')) schedule(() => viewProject(id), 1500);
+}
+
+// Reintentar con IA: tras un error, o si los momentos salieron del análisis de audio porque la IA falló.
+function canRetryAI(p) {
+  const ai = state.config.ai;
+  if (!ai.momentsAI && !ai.transcription) return false;
+  if (p.status === 'error') return true;
+  return p.status === 'ready' && p.detectionMethod === 'audio' && ai.momentsAI && /IA|Transcripción no disponible/.test(p.statusDetail || '');
+}
+function bindRetryAI(p) {
+  const b = $('#reai');
+  if (!b) return;
+  b.onclick = async () => {
+    b.disabled = true;
+    try { await api('POST', `/api/projects/${p.id}/reanalyze`); toast('Reanalizando el video…'); route(); } catch (e) { toast(e.message, true); b.disabled = false; }
+  };
 }
 
 function bindDeleteProject(p) {

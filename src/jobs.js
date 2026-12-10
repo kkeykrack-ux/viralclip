@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip } from './media.js';
-import { transcribe, selectMoments, NotConfiguredError } from './ai.js';
+import { transcribe, selectMoments, NotConfiguredError, friendlyAiError } from './ai.js';
 import { PLANS, userPlan } from './plans.js';
 import { newId } from './util.js';
 
@@ -92,14 +92,25 @@ export class JobQueue {
       let moments = null, method = 'audio', transcript = null, note = null;
 
       if (info.hasAudio) {
-        try {
-          set('analyzing', 'Transcribiendo audio con IA…');
-          transcript = await transcribe(this.cfg, p.video_path, info.duration, work);
-          db.prepare('UPDATE projects SET transcript_json=?, language=? WHERE id=?')
-            .run(JSON.stringify(transcript), transcript.language, projectId);
-        } catch (e) {
-          if (!(e instanceof NotConfiguredError)) throw e;
-          note = 'Subtítulos no disponibles: la transcripción no está configurada en el servidor.';
+        // Si el servicio de IA falla (límite de uso, caída…), el proyecto no se pierde: se usa el
+        // análisis de audio y el usuario puede reintentar con IA más tarde desde el proyecto.
+        const saved = p.transcript_json ? JSON.parse(p.transcript_json) : null;
+        if (saved?.segments?.length) {
+          transcript = saved; // reanálisis: se reutiliza la transcripción y no se gasta cupo de IA
+        } else {
+          try {
+            set('analyzing', 'Transcribiendo audio con IA…');
+            transcript = await transcribe(this.cfg, p.video_path, info.duration, work);
+            db.prepare('UPDATE projects SET transcript_json=?, language=? WHERE id=?')
+              .run(JSON.stringify(transcript), transcript.language, projectId);
+          } catch (e) {
+            if (e instanceof NotConfiguredError) {
+              note = 'Subtítulos no disponibles: la transcripción no está configurada en el servidor.';
+            } else {
+              this.log.error(`[ia] transcripción ${projectId}:`, e.message);
+              note = `Transcripción no disponible: ${friendlyAiError(e)} Se usó análisis de audio y no hay subtítulos; puedes reintentar con IA.`;
+            }
+          }
         }
         if (transcript?.segments.length) {
           try {
@@ -107,8 +118,12 @@ export class JobQueue {
             moments = await selectMoments(this.cfg, transcript, info.duration, count);
             method = 'ai';
           } catch (e) {
-            if (!(e instanceof NotConfiguredError)) throw e;
-            note = (note ? note + ' ' : '') + 'Detección con IA no configurada: se usó análisis de audio.';
+            if (e instanceof NotConfiguredError) {
+              note = (note ? note + ' ' : '') + 'Detección con IA no configurada: se usó análisis de audio.';
+            } else {
+              this.log.error(`[ia] momentos ${projectId}:`, e.message);
+              note = (note ? note + ' ' : '') + `Detección con IA no disponible: ${friendlyAiError(e)} Se usó análisis de audio; puedes reintentar con IA.`;
+            }
           }
         }
         if (!moments?.length) {

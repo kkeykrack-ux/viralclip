@@ -10,6 +10,21 @@ import { transcriber, llm } from './config.js';
 
 export class NotConfiguredError extends Error {}
 
+// Error de un proveedor de IA, con el código HTTP para poder explicarlo al usuario.
+export class ProviderError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+// Mensaje para el usuario (los detalles técnicos van al registro del servidor).
+export function friendlyAiError(e) {
+  const st = e?.status;
+  if (st === 429) return 'El servicio de IA alcanzó su límite de uso por ahora. Inténtalo de nuevo más tarde.';
+  if (st === 401 || st === 403) return 'El servicio de IA rechazó la clave configurada en el servidor.';
+  if (st === 413) return 'El audio es demasiado grande para el servicio de IA.';
+  if (st >= 500 || !st) return 'El servicio de IA no respondió correctamente. Inténtalo de nuevo en unos minutos.';
+  return 'El servicio de IA no pudo procesar este video.';
+}
+
 const CHUNK_SEC = 600; // 10 min por petición: mantiene cada archivo muy por debajo del límite de 25 MB.
 
 async function transcribeFile(prov, file, language) {
@@ -26,9 +41,9 @@ async function transcribeFile(prov, file, language) {
       method: 'POST', headers: { Authorization: `Bearer ${prov.apiKey}` }, body: form,
     });
     if (r.ok) return r.json();
-    lastErr = new Error(`Transcripción (${prov.name}) falló (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}`);
+    lastErr = new ProviderError(`Transcripción (${prov.name}) falló (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}`, r.status);
     if (r.status < 500 && r.status !== 429) break;
-    await new Promise((res) => setTimeout(res, retryDelay(r, attempt)));
+    if (attempt < 2) await new Promise((res) => setTimeout(res, retryDelay(r, attempt)));
   }
   throw lastErr;
 }
@@ -159,9 +174,9 @@ async function llmJson(cfg, { system, user, schema, effort, maxTokens }) {
         lastErr = null;
         break;
       }
-      lastErr = new Error(`IA (${prov.name}) falló (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}`);
+      lastErr = new ProviderError(`IA (${prov.name}) falló (HTTP ${r.status}): ${(await r.text()).slice(0, 300)}`, r.status);
       if (r.status < 500 && r.status !== 429) break;
-      await new Promise((res) => setTimeout(res, retryDelay(r, attempt)));
+      if (attempt < 2) await new Promise((res) => setTimeout(res, retryDelay(r, attempt)));
     }
     if (lastErr) throw lastErr;
   }
