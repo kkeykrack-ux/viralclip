@@ -96,6 +96,8 @@ export async function transcribe(cfg, videoFile, duration, workDir, language) {
   return { language: lang, words, segments };
 }
 
+export const CATEGORIES = ['Consejo', 'Historia', 'Humor', 'Revelación', 'Opinión fuerte', 'Emoción', 'Dato curioso', 'Frase citable'];
+const SCORE = (description) => ({ type: 'integer', description });
 const MOMENTS_SCHEMA = {
   type: 'object',
   properties: {
@@ -104,13 +106,25 @@ const MOMENTS_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          start: { type: 'number', description: 'Segundo de inicio en el video original' },
-          end: { type: 'number', description: 'Segundo de fin en el video original' },
-          title: { type: 'string', description: 'Título corto y atractivo en español (máx. 60 caracteres)' },
-          reason: { type: 'string', description: 'Por qué este momento puede funcionar como clip viral (una frase, en español)' },
-          score: { type: 'integer', description: 'Potencial viral de 1 a 100' },
+          start: { type: 'number', description: 'Segundo de inicio en el video original: el inicio de la frase gancho' },
+          end: { type: 'number', description: 'Segundo de fin en el video original: el final de la frase que cierra la idea' },
+          title: { type: 'string', description: 'Titular con gancho en español, como portada de un Short (máx. 60 caracteres, sin comillas ni emojis)' },
+          hook: { type: 'string', description: 'La frase exacta con la que empieza el clip, copiada de la transcripción (máx. 120 caracteres)' },
+          category: { type: 'string', enum: CATEGORIES, description: 'Tipo de momento' },
+          reason: { type: 'string', description: 'Por qué funciona, concreto y referido a lo que se dice (una frase, en español)' },
+          scores: {
+            type: 'object',
+            properties: {
+              hook: SCORE('1–10: ¿los primeros 3 segundos hacen que alguien deje de deslizar?'),
+              value: SCORE('1–10: ¿aporta algo (enseña, sorprende, divierte o emociona)?'),
+              standalone: SCORE('1–10: ¿se entiende sin haber visto el resto del video?'),
+              emotion: SCORE('1–10: intensidad emocional o energía de quien habla'),
+            },
+            required: ['hook', 'value', 'standalone', 'emotion'],
+            additionalProperties: false,
+          },
         },
-        required: ['start', 'end', 'title', 'reason', 'score'],
+        required: ['start', 'end', 'title', 'hook', 'category', 'reason', 'scores'],
         additionalProperties: false,
       },
     },
@@ -119,14 +133,30 @@ const MOMENTS_SCHEMA = {
   additionalProperties: false,
 };
 
-const SYSTEM = `Eres editor de video experto en contenido corto para TikTok, YouTube Shorts e Instagram Reels.
-Recibes la transcripción con marcas de tiempo de un video largo. Elige los fragmentos con más potencial para funcionar solos como clip corto: un gancho fuerte en los primeros segundos, una idea completa, emoción, humor, una revelación, un consejo útil o una frase citable.
+const SYSTEM = `Eres editor jefe de una agencia que convierte videos largos en Shorts, TikToks y Reels que se vuelven virales.
+Recibes la transcripción con marcas de tiempo de un video largo (puede estar en cualquier idioma). Elige los fragmentos que funcionarían SOLOS como clip corto.
+
+Cómo es un buen clip:
+- Empieza directamente en el gancho: una pregunta, una afirmación sorprendente, un dato, el inicio de una historia o una opinión fuerte. Nunca empieza con muletillas ni conectores ("y entonces", "bueno", "como decía") ni a mitad de una idea.
+- Tiene una idea completa y termina en su conclusión, remate o frase final; no se corta a mitad de la explicación.
+- Se entiende sin contexto previo.
+- Dura idealmente entre 20 y 45 segundos (mínimo 15, máximo 60).
+
+Evita: presentaciones y saludos, despedidas, peticiones de suscripción, patrocinios y anuncios, y momentos que solo tienen sentido viendo la imagen.
+
 Reglas:
-- Cada clip dura entre 15 y 60 segundos y empieza y termina en límites de frase (usa los tiempos de los segmentos).
-- Los clips no se solapan.
-- Usa solo tiempos que existan en la transcripción.
-- Si el material no da para tantos clips buenos, devuelve menos.
-- Títulos y razones en español.`;
+- Usa solo tiempos de inicio y fin de segmentos de la transcripción.
+- Los clips no se solapan y, si es posible, tratan temas distintos.
+- Puntúa con honestidad cada criterio de 1 a 10; reserva el 9–10 para momentos realmente excepcionales.
+- El título es un titular que da ganas de verlo, no un resumen ("Solo un jugador del Mundial vive en Haití", no "Habla de los jugadores").
+- Si el material no da para tantos clips buenos, devuelve menos: es mejor 2 clips excelentes que 5 mediocres.
+- Títulos, razones y categorías en español; la frase gancho, tal como se dice en el video.`;
+
+// Puntuación final 1–100 calculada en el servidor a partir de los criterios, para que sea comparable entre videos.
+export function momentScore(scores) {
+  const v = (k) => Math.max(1, Math.min(10, Number(scores?.[k]) || 5));
+  return Math.round(10 * (0.35 * v('hook') + 0.25 * v('value') + 0.2 * v('standalone') + 0.2 * v('emotion')));
+}
 
 // Llama al modelo de lenguaje configurado y devuelve el JSON que responde.
 //  - Claude: salida estructurada con json_schema (la API garantiza el formato).
@@ -248,7 +278,14 @@ export function sanitizeMoments(clips, segments, duration, count) {
       start: +start.toFixed(2), end: +end.toFixed(2),
       title: String(c.title || 'Clip').slice(0, 80),
       reason: String(c.reason || '').slice(0, 300),
-      score: Math.max(1, Math.min(100, Math.round(Number(c.score) || 50))),
+      hook: c.hook ? String(c.hook).slice(0, 160) : null,
+      category: CATEGORIES.includes(c.category) ? c.category : null,
+      breakdown: c.scores && typeof c.scores === 'object'
+        ? Object.fromEntries(['hook', 'value', 'standalone', 'emotion'].map((k) => [k, Math.max(1, Math.min(10, Math.round(Number(c.scores[k]) || 5)))]))
+        : null,
+      score: c.scores && typeof c.scores === 'object'
+        ? momentScore(c.scores)
+        : Math.max(1, Math.min(100, Math.round(Number(c.score) || 50))),
     });
     if (out.length >= count) break;
   }

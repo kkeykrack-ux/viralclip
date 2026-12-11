@@ -143,11 +143,12 @@ export class JobQueue {
         note = 'El video no tiene audio, así que no hay detección de momentos ni subtítulos.';
       }
 
-      const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at)
-                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?)`);
+      const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at, ai_meta)
+                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?,?)`);
       db.transaction(() => {
         db.prepare("DELETE FROM clips WHERE project_id=? AND status='suggested' AND source!='manual'").run(projectId);
-        for (const m of moments) ins.run(newId(), projectId, p.user_id, m.title, m.reason, m.score, m.start, m.end, method, transcript?.words.length ? 1 : 0, Date.now());
+        for (const m of moments) ins.run(newId(), projectId, p.user_id, m.title, m.reason, m.score, m.start, m.end, method, transcript?.words.length ? 1 : 0, Date.now(),
+          m.hook || m.category || m.breakdown ? JSON.stringify({ hook: m.hook, category: m.category, breakdown: m.breakdown }) : null);
         db.prepare("UPDATE projects SET status='ready', status_detail=?, detection_method=? WHERE id=?").run(note, method, projectId);
       })();
     } catch (e) {

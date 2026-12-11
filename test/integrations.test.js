@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { startApp, client, makeVideo, waitFor, mockServer } from './helpers.js';
-import { sanitizeMoments } from '../src/ai.js';
+import { sanitizeMoments, momentScore } from '../src/ai.js';
 import { buildAss } from '../src/media.js';
 
 const VID = path.join(os.tmpdir(), 'vc-fixture-90s.mp4');
@@ -20,6 +20,23 @@ test('sanitizeMoments ajusta, recorta y descarta solapes', () => {
   ], segs, 50, 5);
   assert.equal(r.length, 1);
   assert.deepEqual([r[0].start, r[0].end, r[0].score], [10, 35, 100]);
+});
+
+test('la puntuación sale de los criterios de la IA, con gancho, categoría y desglose', () => {
+  const segs = [{ start: 0, end: 12 }, { start: 12, end: 40 }, { start: 40, end: 70 }];
+  const r = sanitizeMoments([
+    { start: 0, end: 40, title: 'Excelente', hook: '¿Sabías que solo uno vive aquí?', category: 'Revelación', reason: 'r', scores: { hook: 10, value: 9, standalone: 9, emotion: 8 } },
+    { start: 40, end: 70, title: 'Flojo', hook: 'x', category: 'Inventada', reason: 'r', scores: { hook: 3, value: 4, standalone: 99, emotion: 'n' } },
+  ], segs, 70, 5);
+  assert.equal(r[0].score, momentScore({ hook: 10, value: 9, standalone: 9, emotion: 8 }));
+  assert.equal(r[0].score, 92);
+  assert.equal(r[0].hook, '¿Sabías que solo uno vive aquí?');
+  assert.equal(r[0].category, 'Revelación');
+  assert.deepEqual(r[0].breakdown, { hook: 10, value: 9, standalone: 9, emotion: 8 });
+  // Valores fuera de rango se acotan a 1–10 y una categoría desconocida se descarta.
+  assert.deepEqual(r[1].breakdown, { hook: 3, value: 4, standalone: 10, emotion: 5 });
+  assert.equal(r[1].category, null);
+  assert.ok(r[1].score < r[0].score);
 });
 
 test('buildAss genera eventos solo dentro del clip y con tiempos relativos', () => {
