@@ -5,29 +5,45 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { startApp, client, makeVideo, waitFor, mockServer } from './helpers.js';
-import { sanitizeMoments, momentScore } from '../src/ai.js';
+import { sanitizeMoments, momentScore, CLIP_MIN_SEC, CLIP_MAX_SEC } from '../src/ai.js';
 import { buildAss } from '../src/media.js';
 
 const VID = path.join(os.tmpdir(), 'vc-fixture-90s.mp4');
 
-test('sanitizeMoments ajusta, recorta y descarta solapes', () => {
-  const segs = [{ start: 0, end: 10 }, { start: 10, end: 20 }, { start: 20, end: 35 }, { start: 35, end: 50 }];
+// Segmentos de 5 s en un video de 10 minutos.
+const SEGS = Array.from({ length: 120 }, (_, i) => ({ start: i * 5, end: i * 5 + 5 }));
+
+test('cada clip dura entre 1:00 y 1:35, alineado a frases y sin solapes', () => {
   const r = sanitizeMoments([
-    { start: 9.6, end: 34.2, title: 'A', reason: 'r', score: 140 },
-    { start: 12, end: 30, title: 'solapa', reason: '', score: 50 },
-    { start: 35, end: 36, title: 'corto', reason: '', score: 50 },
+    { start: 9.6, end: 34.2, title: 'Corto: se alarga', reason: 'r', score: 140 },
+    { start: 40, end: 80, title: 'Choca con el anterior al alargarse', reason: '', score: 50 },
+    { start: 200, end: 400, title: 'Largo: se recorta', reason: '', score: 70 },
+    { start: 580, end: 595, title: 'Al final: empieza antes', reason: '', score: 60 },
     { start: 'x', end: 3, title: 'malo' },
-  ], segs, 50, 5);
-  assert.equal(r.length, 1);
-  assert.deepEqual([r[0].start, r[0].end, r[0].score], [10, 35, 100]);
+  ], SEGS, 600, 10);
+  assert.deepEqual(r.map((m) => [m.start, m.end]), [[10, 70], [200, 295], [540, 600]]);
+  assert.equal(r[0].score, 100);
+  for (const m of r) assert.ok(m.end - m.start >= CLIP_MIN_SEC && m.end - m.start <= CLIP_MAX_SEC, JSON.stringify(m));
+});
+
+test('si dos momentos chocan se queda el de mejor puntuación', () => {
+  const r = sanitizeMoments([
+    { start: 100, end: 130, title: 'Flojo', reason: '', score: 40 },
+    { start: 120, end: 150, title: 'Mejor', reason: '', score: 90 },
+  ], SEGS, 600, 5);
+  assert.deepEqual(r.map((m) => m.title), ['Mejor']);
+});
+
+test('un video de menos de 1 minuto se usa completo', () => {
+  const r = sanitizeMoments([{ start: 5, end: 20, title: 'A', reason: '', score: 50 }], SEGS.slice(0, 9), 45, 3);
+  assert.deepEqual([r[0].start, r[0].end], [0, 45]);
 });
 
 test('la puntuación sale de los criterios de la IA, con gancho, categoría y desglose', () => {
-  const segs = [{ start: 0, end: 12 }, { start: 12, end: 40 }, { start: 40, end: 70 }];
   const r = sanitizeMoments([
     { start: 0, end: 40, title: 'Excelente', hook: '¿Sabías que solo uno vive aquí?', category: 'Revelación', reason: 'r', scores: { hook: 10, value: 9, standalone: 9, emotion: 8 } },
-    { start: 40, end: 70, title: 'Flojo', hook: 'x', category: 'Inventada', reason: 'r', scores: { hook: 3, value: 4, standalone: 99, emotion: 'n' } },
-  ], segs, 70, 5);
+    { start: 300, end: 330, title: 'Flojo', hook: 'x', category: 'Inventada', reason: 'r', scores: { hook: 3, value: 4, standalone: 99, emotion: 'n' } },
+  ], SEGS, 600, 5);
   assert.equal(r[0].score, momentScore({ hook: 10, value: 9, standalone: 9, emotion: 8 }));
   assert.equal(r[0].score, 92);
   assert.equal(r[0].hook, '¿Sabías que solo uno vive aquí?');
@@ -71,9 +87,9 @@ before(async () => {
     const reply = (obj) => ({ body: { id: 'msg_1', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', stop_sequence: null,
       content: [{ type: 'text', text: JSON.stringify(obj) }], usage: { input_tokens: 10, output_tokens: 10 } } });
     if (/community manager/.test(body.system)) {
-      // Texto para publicar: solo recibe las palabras del clip (40–60 s → frases 8 a 11).
-      assert.match(body.messages[0].content, /<clip>\nFrase número 8\. Frase número 9\./);
-      assert.doesNotMatch(body.messages[0].content, /número 7\.|número 12\./);
+      // Texto para publicar: solo recibe las palabras del clip (30–90 s → frases 6 a 17).
+      assert.match(body.messages[0].content, /<clip>\nFrase número 6\. Frase número 7\./);
+      assert.doesNotMatch(body.messages[0].content, /número 5\./);
       return reply({ title: '  El momento clave  ', description: 'Mira esto hasta el final.', hashtags: ['#viral', 'parati', 'parati', 'con espacio'] });
     }
     assert.match(body.messages[0].content, /\[40\.0-45\.0\] Frase número 8/);
@@ -128,10 +144,12 @@ test('IA: transcripción + selección de momentos + clip con subtítulos', async
   assert.equal(p.project.detectionMethod, 'ai');
   assert.equal(p.project.hasTranscript, true);
   assert.equal(p.project.language, 'spanish');
-  assert.deepEqual(p.clips.map((k) => [k.start, k.end, k.title]), [[5, 25, 'Intro con humor'], [40, 60, 'El momento clave']]);
+  // «El momento clave» (40–60 s) se alarga a 1 minuto; como el video acaba en 90 s, empieza antes (30 s).
+  // «Intro con humor» chocaría con él al alargarse y tiene peor puntuación: se descarta.
+  assert.deepEqual(p.clips.map((k) => [k.start, k.end, k.title]), [[30, 90, 'El momento clave']]);
   assert.ok(p.clips.every((k) => k.subtitles && k.source === 'ai'));
 
-  const clip = p.clips[1];
+  const clip = p.clips[0];
   await c.post(`/api/clips/${clip.id}/render`, {});
   const k = await waitFor(async () => {
     const x = (await c.get(`/api/projects/${p.project.id}`)).body.clips.find((y) => y.id === clip.id);

@@ -367,7 +367,7 @@ async function viewProject(id) {
       <div class="player card">
         <video id="player" data-id="${esc(p.id)}" src="/api/projects/${esc(p.id)}/video" controls preload="metadata" playsinline></video>
         <div class="row"><span class="small muted" id="pos">0:00.0</span><span style="flex:1"></span>
-          <button class="btn sm" id="newclip">+ Nuevo clip desde aquí (30 s)</button></div>
+          <button class="btn sm" id="newclip">+ Nuevo clip desde aquí (1 min)</button></div>
         <p class="small muted" style="margin:10px 0 0">Momentos detectados por: <b>${esc(SOURCE[p.detectionMethod] || '—')}</b>${p.hasTranscript ? ` · Transcripción disponible${p.language ? ` (${esc(p.language)})` : ''}` : ''}</p>
       </div>
       <div><div class="list-head"><h3>Momentos (${clips.length})</h3><span id="zipbox"></span></div><div class="clips" id="cliplist">${clipsHtml}</div></div>
@@ -379,7 +379,7 @@ async function viewProject(id) {
     };
     $('#newclip').onclick = async () => {
       const start = v.currentTime || 0;
-      const end = Math.min(p.duration, start + 30);
+      const end = Math.min(p.duration, start + 60);
       if (end - start < 3) return toast('Coloca el reproductor más atrás para crear un clip.', true);
       try { await api('POST', `/api/projects/${p.id}/clips`, { start, end, title: `Clip manual (${fmtTime(start)})` }); toast('Clip creado.'); viewProject(id); } catch (e) { toast(e.message, true); }
     };

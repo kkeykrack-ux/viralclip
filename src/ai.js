@@ -147,7 +147,7 @@ Cómo es un buen clip:
 - Empieza directamente en el gancho: la frase que hace que alguien deje de deslizar. Nunca empieza con muletillas ni conectores ("y entonces", "bueno", "como decía") ni a mitad de una idea.
 - Tiene una idea completa y termina en el remate, la reacción o la conclusión; no se corta a mitad de la explicación ni antes de la risa.
 - Se entiende sin haber visto el resto del video.
-- Dura entre 30 y 60 segundos; lo ideal es 45–60 segundos. Si el momento es corto, incluye el contexto justo antes o la reacción justo después para llegar a esa duración.
+- Dura entre 60 y 95 segundos (de 1:00 a 1:35). Si el momento en sí es más corto, incluye el contexto justo antes y la reacción o explicación justo después para llegar al minuto, siempre empezando en una frase que enganche.
 
 Evita: presentaciones y saludos, despedidas, peticiones de suscripción, patrocinios y anuncios, y momentos que solo tienen sentido viendo la imagen.
 
@@ -262,8 +262,34 @@ export async function writePostCopy(cfg, { text, title }) {
   };
 }
 
-// Valida y ajusta lo que devuelve el modelo: dentro del video, 5–90 s, sin solapes, alineado a segmentos.
-export function sanitizeMoments(clips, segments, duration, count) {
+// Duración de cada clip: entre 1:00 y 1:35.
+export const CLIP_MIN_SEC = 60;
+export const CLIP_MAX_SEC = 95;
+
+// Ajusta un tramo a la duración permitida usando finales e inicios de frase cuando los hay.
+export function fitLength(start, end, segments, duration, { min = CLIP_MIN_SEC, max = CLIP_MAX_SEC } = {}) {
+  if (duration <= min) return { start: 0, end: duration };
+  if (end - start < min) {
+    // Alarga hasta el primer final de frase que llegue al mínimo sin pasar del máximo.
+    const e = segments.map((x) => x.end).filter((t) => t >= start + min && t <= Math.min(duration, start + max)).sort((x, y) => x - y)[0];
+    end = e ?? Math.min(duration, start + min);
+    if (end - start < min) {
+      // Llegó al final del video: empieza antes, en un inicio de frase si lo hay.
+      const target = end - min;
+      const s0 = segments.map((x) => x.start).filter((t) => t <= target && t >= end - max).sort((x, y) => y - x)[0];
+      start = Math.max(0, s0 ?? target);
+    }
+  }
+  if (end - start > max) {
+    const e = segments.map((x) => x.end).filter((t) => t >= start + min && t <= start + max).sort((x, y) => y - x)[0];
+    end = e ?? start + max;
+  }
+  return { start, end };
+}
+
+// Valida y ajusta lo que devuelve el modelo: dentro del video, entre 1:00 y 1:35, sin solapes, alineado a frases.
+// Si dos momentos chocan al ajustar su duración, se queda el de mejor puntuación.
+export function sanitizeMoments(clips, segments, duration, count, lengths = {}) {
   if (!Array.isArray(clips)) return [];
   // Alinea al límite de frase más cercano si está a menos de 3 s.
   const snap = (t, key) => {
@@ -271,30 +297,30 @@ export function sanitizeMoments(clips, segments, duration, count) {
     for (const s of segments) if (best === null || Math.abs(s[key] - t) < Math.abs(best - t)) best = s[key];
     return best !== null && Math.abs(best - t) <= 3 ? best : t;
   };
-  const snapStart = (t) => snap(t, 'start');
-  const snapEnd = (t) => snap(t, 'end');
-  const out = [];
+  const cands = [];
   for (const c of clips) {
-    let start = Math.max(0, snapStart(Number(c.start)));
-    let end = Math.min(duration, snapEnd(Number(c.end)));
-    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-    if (end - start > 90) end = start + 90;
-    if (end - start < 5) continue;
-    if (out.some((o) => start < o.end && end > o.start)) continue;
-    out.push({
+    let start = Math.max(0, snap(Number(c.start), 'start'));
+    let end = Math.min(duration, snap(Number(c.end), 'end'));
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < 3) continue;
+    ({ start, end } = fitLength(start, end, segments, duration, lengths));
+    const hasScores = c.scores && typeof c.scores === 'object';
+    cands.push({
       start: +start.toFixed(2), end: +end.toFixed(2),
       title: String(c.title || 'Clip').slice(0, 80),
       reason: String(c.reason || '').slice(0, 300),
       hook: c.hook ? String(c.hook).slice(0, 160) : null,
       category: CATEGORIES.includes(c.category) ? c.category : null,
-      breakdown: c.scores && typeof c.scores === 'object'
+      breakdown: hasScores
         ? Object.fromEntries(['hook', 'value', 'standalone', 'emotion'].map((k) => [k, Math.max(1, Math.min(10, Math.round(Number(c.scores[k]) || 5)))]))
         : null,
-      score: c.scores && typeof c.scores === 'object'
-        ? momentScore(c.scores)
-        : Math.max(1, Math.min(100, Math.round(Number(c.score) || 50))),
+      score: hasScores ? momentScore(c.scores) : Math.max(1, Math.min(100, Math.round(Number(c.score) || 50))),
     });
+  }
+  const out = [];
+  for (const m of cands.sort((x, y) => y.score - x.score)) {
     if (out.length >= count) break;
+    if (out.some((o) => m.start < o.end && m.end > o.start)) continue;
+    out.push(m);
   }
   return out.sort((a, b) => a.start - b.start);
 }
