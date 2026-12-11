@@ -18,7 +18,7 @@ Plataforma web que convierte videos largos en clips verticales (9:16) para TikTo
 | Galería de clips | Hasta 40 momentos por video, ordenados por potencial; se reproducen al pasar el ratón y se descargan o editan desde la tarjeta. |
 | Formato 9:16 | "Seguir a la persona" (por defecto: detecta caras y mueve una cámara suave; en escenas sin personas muestra el plano completo), "Plano completo", "Recortar centro" o "Fondo desenfocado". 720p (gratis) o 1080p (Pro). |
 | Vista previa y descarga | Reproductor del original para revisar fragmentos y del clip final; descarga MP4 (H.264 + AAC, `faststart`). |
-| Estilos de subtítulos | Karaoke amarillo, Resalte rosa, Clásico blanco y Caja negra; posición abajo o al centro. |
+| Estilos de subtítulos | 9 plantillas tipo redes: Karaoke amarillo, Viral verde, Marcador rosa y morado (caja de color detrás de la palabra que se dice), Palabra a palabra, Titular, Manuscrito, Simple blanco y Caja negra; con animación «pop» y posición abajo o al centro. Las fuentes van incluidas en `public/fonts` (licencia SIL OFL, ver `OFL.txt`), así se ven igual en Windows, Mac y Linux. |
 | Descarga en ZIP | Todos los clips listos de un proyecto en un solo ZIP (streaming, sin cargar los videos en memoria). |
 | Progreso y prioridad | El porcentaje del render sale de ffmpeg en tiempo real. En la cola, los trabajos de usuarios Pro van primero. |
 | Texto para publicar (IA) | En cada clip, Claude escribe título, descripción y hashtags a partir de lo que se dice en él; se puede editar, copiar y regenerar. Límite diario: 5 (Gratis) / 100 (Pro). Requiere transcripción y `ANTHROPIC_API_KEY`. |
