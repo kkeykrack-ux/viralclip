@@ -7,11 +7,15 @@ import { transcribe, selectMoments, NotConfiguredError, friendlyAiError } from '
 import { PLANS, userPlan } from './plans.js';
 import { analyzeFraming, planFraming } from './framing.js';
 import { CLIP_LENGTHS, projectSettings } from './settings.js';
+import { ytDownload, youtubeId } from './youtube.js';
 import { newId } from './util.js';
 
 export function projectDir(cfg, userId, projectId) {
   return path.join(cfg.storageDir, userId, projectId);
 }
+
+// Máximo de momentos sugeridos por video.
+export const MAX_SUGGESTIONS = 40;
 
 export class JobQueue {
   constructor(db, cfg, log = console) {
@@ -23,7 +27,7 @@ export class JobQueue {
   push(kind, id) {
     if (this.stopped) return; // apagándose: el trabajo queda 'queued' en la base y se retoma al arrancar
     if (this.queue.some((j) => j.kind === kind && j.id === id)) return;
-    const owner = this.db.prepare(kind === 'analyze'
+    const owner = this.db.prepare(kind !== 'render'
       ? 'SELECT u.* FROM projects p JOIN users u ON u.id=p.user_id WHERE p.id=?'
       : 'SELECT u.* FROM clips c JOIN users u ON u.id=c.user_id WHERE c.id=?').get(id);
     const pro = Boolean(owner && userPlan(owner).key === 'pro');
@@ -59,7 +63,7 @@ export class JobQueue {
   resume() {
     this.db.prepare("UPDATE projects SET status='queued' WHERE status='analyzing'").run();
     this.db.prepare("UPDATE clips SET status='queued' WHERE status='rendering'").run();
-    for (const p of this.db.prepare("SELECT id FROM projects WHERE status='queued'").all()) this.push('analyze', p.id);
+    for (const p of this.db.prepare("SELECT id, video_path FROM projects WHERE status='queued'").all()) this.push(p.video_path ? 'analyze' : 'download', p.id);
     for (const c of this.db.prepare("SELECT id FROM clips WHERE status='queued'").all()) this.push('render', c.id);
   }
 
@@ -67,7 +71,7 @@ export class JobQueue {
     while (!this.stopped && this.active < this.cfg.workerConcurrency && this.queue.length) {
       const job = this.queue.shift();
       this.active++;
-      const fn = job.kind === 'analyze' ? this.analyze(job.id) : this.render(job.id);
+      const fn = job.kind === 'analyze' ? this.analyze(job.id) : job.kind === 'download' ? this.download(job.id) : this.render(job.id);
       fn.catch((e) => this.log.error(`[job ${job.kind} ${job.id}]`, e))
         .finally(() => {
           this.active--;
@@ -77,10 +81,41 @@ export class JobQueue {
     }
   }
 
+  // Proyecto creado desde un enlace de YouTube: descarga el video y después lo analiza.
+  async download(projectId) {
+    const db = this.db;
+    const p = db.prepare('SELECT * FROM projects WHERE id=?').get(projectId);
+    if (!p || p.video_path) return p && this.analyze(projectId);
+    const set = (status, detail) => db.prepare('UPDATE projects SET status=?, status_detail=? WHERE id=?').run(status, detail, projectId);
+    const dir = projectDir(this.cfg, p.user_id, p.id);
+    const tmp = path.join(dir, 'download');
+    try {
+      set('analyzing', 'Descargando de YouTube…');
+      let last = -5;
+      const file = await ytDownload(this.cfg, youtubeId(p.source_url), tmp, {
+        onProgress: (pct) => { if (pct - last >= 2 || pct >= 100) { last = pct; set('analyzing', `Descargando de YouTube… ${Math.floor(pct)}%`); } },
+      });
+      const dest = path.join(dir, `source${path.extname(file)}`);
+      fs.renameSync(file, dest);
+      const info = await probe(dest);
+      const thumb = path.join(dir, 'thumb.jpg');
+      await thumbnail(dest, thumb, Math.min(3, info.duration / 3)).catch(() => {});
+      db.prepare('UPDATE projects SET video_path=?, thumb_path=?, duration=?, width=?, height=?, size_bytes=? WHERE id=?')
+        .run(dest, fs.existsSync(thumb) ? thumb : null, info.duration, info.width, info.height, fs.statSync(dest).size, projectId);
+    } catch (e) {
+      set('error', `No se pudo descargar el video de YouTube: ${e.message}`.slice(0, 500));
+      return;
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+    await this.analyze(projectId);
+  }
+
   async analyze(projectId) {
     const db = this.db;
     const p = db.prepare('SELECT * FROM projects WHERE id=?').get(projectId);
     if (!p) return;
+    if (!p.video_path) return this.download(projectId); // enlace de YouTube aún sin descargar
     const user = db.prepare('SELECT * FROM users WHERE id=?').get(p.user_id);
     const plan = userPlan(user);
     const set = (status, detail) => db.prepare('UPDATE projects SET status=?, status_detail=? WHERE id=?').run(status, detail, projectId);
@@ -95,8 +130,9 @@ export class JobQueue {
       // Tramo del video elegido por el usuario ("Marco de tiempo"); por defecto, el video completo.
       const from = st.from ?? 0, to = st.to ?? info.duration;
       const inRange = (m) => m.start >= from - 1 && m.end <= to + 1;
-      // Un momento por cada duración media de clip en el tramo, hasta el máximo del plan.
-      const count = Math.min(plan.maxClipsPerProject, Math.max(3, Math.ceil((to - from) / ((lengths.min + lengths.max) / 2 + 2))));
+      // Se buscan momentos por todo el tramo (hasta MAX_SUGGESTIONS) para que el usuario elija los de más potencial;
+      // cuántos se generan como video lo limita el plan.
+      const count = Math.min(MAX_SUGGESTIONS, Math.max(3, Math.ceil((to - from) / ((lengths.min + lengths.max) / 2))));
       let moments = null, method = 'audio', transcript = null, note = null;
 
       if (info.hasAudio) {

@@ -20,6 +20,8 @@ export function getConfig(env = process.env) {
   return {
     env: env.NODE_ENV || 'development',
     port: Number(env.PORT || 3000),
+    // Programa para descargar videos de YouTube (https://github.com/yt-dlp/yt-dlp).
+    ytdlpPath: env.YTDLP_PATH || 'yt-dlp',
     publicUrl: (env.PUBLIC_URL || `http://localhost:${env.PORT || 3000}`).replace(/\/$/, ''),
     dataDir,
     dbFile: path.join(dataDir, 'viralclip.db'),

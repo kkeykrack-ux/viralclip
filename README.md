@@ -14,6 +14,8 @@ Plataforma web que convierte videos largos en clips verticales (9:16) para TikTo
 | Detectar mejores momentos | **Con IA:** OpenAI Whisper transcribe con tiempos por palabra; Claude (`claude-opus-5-5`) lee la transcripción y elige los clips con título, razón y puntuación (salida JSON validada en el servidor). **Sin claves de IA:** análisis de intensidad de audio, mostrado como "Análisis de audio", nunca como IA. |
 | Recortar | El usuario ajusta inicio y fin (o usa la posición del reproductor) y crea clips manuales. |
 | Subtítulos automáticos | Subtítulos ASS estilo karaoke quemados con ffmpeg/libass, a partir de la transcripción. |
+| Enlaces de YouTube | Pega el enlace y el servidor descarga el video con yt-dlp (hasta 1080p), comprueba la duración del plan y lo analiza igual que una subida. |
+| Galería de clips | Hasta 40 momentos por video, ordenados por potencial; se reproducen al pasar el ratón y se descargan o editan desde la tarjeta. |
 | Formato 9:16 | "Seguir a la persona" (por defecto: detecta caras y mueve una cámara suave; en escenas sin personas muestra el plano completo), "Plano completo", "Recortar centro" o "Fondo desenfocado". 720p (gratis) o 1080p (Pro). |
 | Vista previa y descarga | Reproductor del original para revisar fragmentos y del clip final; descarga MP4 (H.264 + AAC, `faststart`). |
 | Estilos de subtítulos | Karaoke amarillo, Resalte rosa, Clásico blanco y Caja negra; posición abajo o al centro. |
@@ -50,6 +52,10 @@ Borrar un proyecto no devuelve cupo mensual.
   - Ubuntu/Debian: `sudo apt install ffmpeg fonts-dejavu-core`
   - macOS: `brew install ffmpeg`
   - Windows: instala ffmpeg desde https://ffmpeg.org/download.html y añádelo al PATH.
+- Opcional, para crear proyectos pegando un enlace de YouTube: [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+  - Windows: `winget install yt-dlp.yt-dlp` · macOS: `brew install yt-dlp` · Linux: `pipx install yt-dlp`
+  - Si no está en el PATH, indica su ruta con `YTDLP_PATH`. Sin yt-dlp, la opción de enlace aparece desactivada.
+  - Úsalo solo con videos propios o que tengas permiso para reutilizar.
 
 ## Ejecutar en tu computadora
 

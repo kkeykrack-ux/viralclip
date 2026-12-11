@@ -19,6 +19,7 @@ import { freeDiskMB } from './backup.js';
 import { run } from './media.js';
 import { writePostCopy, NotConfiguredError, friendlyAiError } from './ai.js';
 import { LAYOUTS, CLIP_LENGTHS, parseSettings, projectSettings } from './settings.js';
+import { youtubeId, youtubeUrl, ytAvailable, ytInfo } from './youtube.js';
 import crypto from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -44,7 +45,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
       "default-src 'self'",
       "script-src 'self' https://www.paypal.com https://*.paypal.com https://*.paypalobjects.com",
       "frame-src https://*.paypal.com https://www.sandbox.paypal.com",
-      "img-src 'self' data: blob: https://*.paypal.com https://*.paypalobjects.com",
+      "img-src 'self' data: blob: https://i.ytimg.com https://*.paypal.com https://*.paypalobjects.com",
       "connect-src 'self' https://*.paypal.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
@@ -72,8 +73,9 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   };
 
   // ---------- Configuración pública ----------
-  app.get('/api/config', (_req, res) => {
+  app.get('/api/config', asyncH(async (_req, res) => {
     res.json({
+      youtube: await ytAvailable(cfg),
       ai: aiStatus(cfg),
       paypal: paypalReady(cfg) ? { enabled: true, clientId: cfg.paypal.clientId, env: cfg.paypal.env } : { enabled: false },
       plans: { free: PLANS.free, pro: PLANS.pro }, billing: BILLING,
@@ -81,7 +83,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
       captionStyles: Object.fromEntries(Object.entries(CAPTION_STYLES).map(([k, v]) => [k, v.label])),
       clipLengths: Object.fromEntries(Object.entries(CLIP_LENGTHS).map(([k, v]) => [k, v.label])),
     });
-  });
+  }));
 
   // ---------- Autenticación ----------
   const authLimit = rateLimit({ windowMs: 15 * 60e3, max: 30 });
@@ -235,7 +237,8 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     id: p.id, title: p.title, originalName: p.original_name, duration: p.duration, width: p.width, height: p.height,
     sizeBytes: p.size_bytes, status: p.status, statusDetail: p.status_detail, detectionMethod: p.detection_method,
     hasTranscript: Boolean(p.transcript_json && JSON.parse(p.transcript_json).words?.length), language: p.language,
-    createdAt: p.created_at, thumb: p.thumb_path ? `/api/projects/${p.id}/thumb` : null, settings: projectSettings(p),
+    createdAt: p.created_at, settings: projectSettings(p), sourceUrl: p.source_url || null,
+    thumb: p.thumb_path ? `/api/projects/${p.id}/thumb` : youtubeId(p.source_url) ? `https://i.ytimg.com/vi/${youtubeId(p.source_url)}/hqdefault.jpg` : null,
   });
   const clipOut = (c) => ({
     id: c.id, projectId: c.project_id, title: c.title, reason: c.reason, score: c.score, start: c.start_sec, end: c.end_sec,
@@ -252,7 +255,8 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     res.json({ projects: rows.map((p) => ({ ...projectOut(p, req.user), clipCount: p.clip_count, doneCount: p.done_count })) });
   });
 
-  const upload = (req, res, next) => {
+  // Comprobaciones comunes antes de aceptar un video nuevo (archivo o enlace). Devuelve true si respondió con error.
+  const rejectNewVideo = (req, res) => {
     if (!req.user.email_verified_at) {
       return res.status(403).json({ error: 'Confirma tu correo para subir videos. Revisa tu bandeja de entrada.', code: 'unverified' });
     }
@@ -266,6 +270,11 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     if (usageThisMonth(req.user.id) >= plan.videosPerMonth) {
       return res.status(402).json({ error: `Alcanzaste el límite de ${plan.videosPerMonth} videos este mes en el plan ${plan.name}.`, code: 'quota' });
     }
+    return false;
+  };
+  const upload = (req, res, next) => {
+    if (rejectNewVideo(req, res) !== false) return;
+    const plan = userPlan(req.user);
     multer({
       storage: multer.diskStorage({
         destination: path.join(cfg.storageDir, 'tmp'),
@@ -308,6 +317,39 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
                   ON CONFLICT(user_id, month_start) DO UPDATE SET videos = videos + 1`).run(req.user.id, monthStart());
     })();
     queue.push('analyze', id);
+    res.status(201).json({ project: projectOut(q.project.get(id, req.user.id), req.user) });
+  }));
+
+  // ---------- Videos desde YouTube ----------
+  const ytLimit = rateLimit({ windowMs: 60e3, max: 20 });
+  const ytCheck = async (req, plan) => {
+    const id = youtubeId(req.body?.url);
+    if (!id) fail(400, 'Pega un enlace de YouTube válido (youtube.com/watch?v=… o youtu.be/…).');
+    if (!(await ytAvailable(cfg))) fail(501, 'Los enlaces de YouTube no están activados en este servidor (falta instalar yt-dlp).');
+    let info;
+    try { info = await ytInfo(cfg, id); } catch (e) { fail(400, `No se pudo abrir el video: ${e.message}`); }
+    if (!info.duration) fail(400, 'No se pudo saber la duración del video.');
+    if (info.duration > plan.maxDurationSec) {
+      fail(413, `El video dura ${Math.ceil(info.duration / 60)} min y tu plan permite hasta ${plan.maxDurationSec / 60} min.`);
+    }
+    return info;
+  };
+  app.post('/api/youtube/info', requireUser, ytLimit, asyncH(async (req, res) => {
+    res.json({ video: await ytCheck(req, userPlan(req.user)) });
+  }));
+  app.post('/api/projects/link', requireUser, ytLimit, asyncH(async (req, res) => {
+    if (rejectNewVideo(req, res) !== false) return;
+    const plan = userPlan(req.user);
+    const info = await ytCheck(req, plan);
+    const id = newId();
+    db.transaction(() => {
+      db.prepare(`INSERT INTO projects (id, user_id, title, original_name, video_path, thumb_path, duration, width, height, size_bytes, status, status_detail, created_at, settings, source_url)
+                  VALUES (?,?,?,?, '', NULL, ?, 0, 0, 0, 'queued', 'Descargando de YouTube…', ?, ?, ?)`)
+        .run(id, req.user.id, info.title, info.title, info.duration, Date.now(), JSON.stringify(parseSettings(req.body || {}, info.duration)), youtubeUrl(info.id));
+      db.prepare(`INSERT INTO usage (user_id, month_start, videos) VALUES (?,?,1)
+                  ON CONFLICT(user_id, month_start) DO UPDATE SET videos = videos + 1`).run(req.user.id, monthStart());
+    })();
+    queue.push('download', id);
     res.status(201).json({ project: projectOut(q.project.get(id, req.user.id), req.user) });
   }));
 
@@ -395,8 +437,8 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     const p = ownProject(req);
     if (p.status !== 'ready') fail(409, 'El proyecto aún se está analizando.');
     const plan = userPlan(req.user);
-    const n = db.prepare('SELECT COUNT(*) n FROM clips WHERE project_id=?').get(p.id).n;
-    if (n >= plan.maxClipsPerProject + 5) fail(402, `Tu plan permite hasta ${plan.maxClipsPerProject + 5} clips por proyecto.`);
+    const n = db.prepare("SELECT COUNT(*) n FROM clips WHERE project_id=? AND source='manual'").get(p.id).n;
+    if (n >= plan.maxClipsPerProject + 5) fail(402, `Tu plan permite hasta ${plan.maxClipsPerProject + 5} clips manuales por proyecto.`);
     const { start, end } = readRange(req.body || {}, p.duration);
     const id = newId();
     const hasWords = Boolean(p.transcript_json && JSON.parse(p.transcript_json).words?.length);
@@ -414,7 +456,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     const rendered = db.prepare("SELECT COUNT(*) n FROM clips WHERE project_id=? AND status IN ('done','queued','rendering') AND id != ?").get(p.id, c.id).n;
     if (rendered >= plan.maxClipsPerProject) fail(402, `Tu plan ${plan.name} permite generar ${plan.maxClipsPerProject} clips por proyecto. Pásate a Pro para generar más.`);
     const { start, end } = readRange(req.body || {}, p.duration, c);
-    const layout = LAYOUTS.includes(req.body?.layout) ? req.body.layout : 'track';
+    const layout = LAYOUTS.includes(req.body?.layout) ? req.body.layout : c.layout;
     const hasWords = Boolean(p.transcript_json && JSON.parse(p.transcript_json).words?.length);
     const subtitles = req.body?.subtitles === undefined ? c.subtitles : (req.body.subtitles ? 1 : 0);
     const title = req.body?.title ? String(req.body.title).slice(0, 80) : c.title;
