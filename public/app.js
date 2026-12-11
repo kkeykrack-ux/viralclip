@@ -3,7 +3,7 @@ import { LEGAL, LEGAL_UPDATED } from './legal.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view');
-const state = { user: null, config: null, poll: null };
+const state = { user: null, config: null, poll: null, pendingFile: null, homeObserver: null };
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtTime = (s) => {
@@ -90,29 +90,125 @@ function renderNav() {
 }
 
 // ---------------- Portada ----------------
+const DEMO_CLIPS = [
+  ['Humor', 94, 'Se le escapó en pleno directo', 'NADIE ESPERABA <i>ESO</i>', 'c1'],
+  ['Momento clave', 91, 'La frase que lo cambió todo', 'ESTO LO <i>CAMBIA</i> TODO', 'c2'],
+  ['Drama', 88, 'La discusión que nadie vio venir', '¿EN SERIO <i>DIJISTE</i> ESO?', 'c3'],
+  ['Consejo', 85, 'El truco que nadie te cuenta', 'HAZLO <i>ASÍ</i>', 'c4'],
+  ['Historia', 82, 'Así empezó todo', 'Y ENTONCES <i>PASÓ</i>', 'c5'],
+];
+const DEMO_TABS = [
+  ['clips', 'Clips con IA'],
+  ['track', 'Seguir a la persona'],
+  ['subs', 'Subtítulos'],
+];
+
+function demoPane(id) {
+  if (id === 'clips') {
+    return `<div class="demo-clips">${DEMO_CLIPS.map(([cat, score, title, cap, cls], i) => `
+      <div class="dclip ${cls}" style="--d:${i * 90}ms"><div class="dvid"><span class="score">${score}</span><span class="person"></span>
+        <span class="dcap">${cap}</span></div><b>${esc(title)}</b><span class="chip">${esc(cat)}</span></div>`).join('')}</div>`;
+  }
+  if (id === 'track') {
+    return `<div class="demo-track"><div class="wide"><span class="person walker"></span><span class="frame"></span><span class="lbl">Video original 16:9</span></div>
+      <div class="arrow">→</div><div class="tall"><span class="person"></span><span class="lbl">Clip 9:16</span></div></div>`;
+  }
+  return `<div class="demo-subs"><div class="tall"><span class="person"></span><p class="karaoke">${['ESTO', 'ES', 'LO', 'QUE', 'NADIE', 'TE', 'CUENTA'].map((w, i) => `<span style="--i:${i}">${w}</span>`).join(' ')}</p></div>
+    <ul><li><b>Palabra por palabra</b> sincronizados con la voz</li><li><b>Varios estilos</b>: karaoke, clásico, en mayúsculas</li><li><b>Arriba, centro o abajo</b>, donde se lean mejor</li></ul></div>`;
+}
+
+function dropBar(id) {
+  return `<label class="dropbar" for="${id}"><span class="ico">▲</span><span class="txt"><span class="long">Arrastra tu video aquí o <u>elige un archivo</u></span><span class="short">Elige tu video</span></span>
+    <span class="btn primary">Obtener clips</span><input id="${id}" type="file" accept="video/*" hidden></label>`;
+}
+
+function askSignup(file) {
+  state.pendingFile = file;
+  const m = $('#modal');
+  m.innerHTML = `<div class="card signup" role="dialog" aria-modal="true" aria-labelledby="mt">
+    <h3 id="mt">Crea tu cuenta gratis para obtener tus clips</h3>
+    <p class="muted small">Tu video <b>${esc(file.name)}</b> se subirá en cuanto entres. Sin tarjeta de crédito.</p>
+    <a class="btn primary" href="#/registro" data-go>Crear cuenta con correo</a>
+    <a class="btn ghost" href="#/entrar" data-go>Ya tengo cuenta</a>
+    <p class="small muted" style="margin:14px 0 0;text-align:center">Al continuar aceptas los <a href="#/terminos" target="_blank">Términos</a> y la <a href="#/privacidad" target="_blank">Privacidad</a>.</p></div>`;
+  m.hidden = false;
+  const close = () => { m.hidden = true; m.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') { state.pendingFile = null; close(); } };
+  document.addEventListener('keydown', onKey);
+  m.onclick = (e) => { if (e.target === m) { state.pendingFile = null; close(); } else if (e.target.closest('[data-go]')) close(); };
+  m.querySelector('.btn.primary').focus();
+}
+
 function viewHome() {
   if (state.user) return (location.hash = '#/panel');
   view.innerHTML = `
-  <section class="hero">
-    <div>
-      <span class="chip lime">TikTok · Shorts · Reels</span>
-      <h1 style="margin-top:14px">Convierte tus videos largos en <em>clips virales</em></h1>
-      <p class="lead">Sube un podcast, una clase o un directo. VIRALCLIP AI encuentra los mejores momentos, los pasa a formato vertical 9:16 y les pone subtítulos automáticos listos para publicar.</p>
-      <div class="cta"><a class="btn primary" href="#/registro">Crear cuenta gratis</a><a class="btn ghost" href="#/planes">Ver planes</a></div>
-    </div>
-    <div class="phone" aria-hidden="true"><div class="screen"><div class="cap">Esto lo <span>cambia</span> todo</div><div class="bar"></div></div></div>
+  <section class="hero2">
+    <span class="chip">Para TikTok · YouTube Shorts · Instagram Reels</span>
+    <h1>Convierte cualquier video en <span class="pill">clips virales</span> en minutos</h1>
+    <p class="lead">Sube un video largo y la IA encuentra los momentos de humor, drama y las frases clave, los pasa a vertical siguiendo a la persona y les pone subtítulos. Tú solo publicas.</p>
+    ${dropBar('hfile')}
+    <p class="small muted">Gratis: 3 videos al mes · sin tarjeta</p>
+  </section>
+  <section class="demo" aria-label="Así funciona">
+    <div class="tabs" role="tablist">${DEMO_TABS.map(([id, t], i) => `<button role="tab" data-tab="${id}" aria-selected="${i === 0}">${t}</button>`).join('')}</div>
+    <div class="pane" id="pane">${demoPane('clips')}</div>
+  </section>
+  <section class="facts">
+    <div><b>1:00–1:35</b><span>duración de cada clip</span></div>
+    <div><b>9:16</b><span>en 720p o 1080p</span></div>
+    <div><b>Automático</b><span>sube y se generan solos</span></div>
+    <div><b>Español</b><span>títulos y textos listos</span></div>
   </section>
   <section class="steps">
     <div class="card"><h3><span class="n">1</span>Sube tu video</h3><p class="muted">Desde la computadora o el teléfono. MP4, MOV, WEBM y más.</p></div>
-    <div class="card"><h3><span class="n">2</span>Elige los momentos</h3><p class="muted">Revisa los fragmentos sugeridos, ajusta inicio y fin o crea los tuyos.</p></div>
-    <div class="card"><h3><span class="n">3</span>Descarga y publica</h3><p class="muted">Clips verticales en MP4 con subtítulos, listos para cualquier red.</p></div>
+    <div class="card"><h3><span class="n">2</span>La IA elige los momentos</h3><p class="muted">Humor, drama, frases clave y lo que se le escapa a la persona, con puntuación.</p></div>
+    <div class="card"><h3><span class="n">3</span>Descarga y publica</h3><p class="muted">Clips verticales en MP4 con subtítulos y texto para la publicación.</p></div>
   </section>
   <section class="features">
-    <div class="card"><h3>Detección de momentos</h3><p>La IA lee la transcripción y elige los fragmentos con más gancho, con título y puntuación.</p></div>
+    <div class="card"><h3>Detección de momentos</h3><p>Lee la transcripción completa y elige los fragmentos con más gancho, con título y puntuación.</p></div>
+    <div class="card"><h3>Sigue a la persona</h3><p>Detecta las caras y mueve el encuadre con suavidad; sin personas, muestra el plano completo.</p></div>
     <div class="card"><h3>Subtítulos automáticos</h3><p>Grandes, legibles y sincronizados palabra por palabra, quemados en el video.</p></div>
-    <div class="card"><h3>Formato 9:16</h3><p>Recorte centrado o video completo sobre fondo desenfocado, en 720p o 1080p.</p></div>
-    <div class="card"><h3>Historial</h3><p>Todos tus proyectos y clips guardados para volver a editarlos o descargarlos.</p></div>
+    <div class="card"><h3>Texto para publicar</h3><p>Título, descripción y hashtags en español para cada clip.</p></div>
+  </section>
+  <section class="cta-end card">
+    <h2>Tu próximo clip viral ya está en tus videos</h2>
+    <p class="muted">Empieza gratis y mira qué encuentra la IA.</p>
+    <a class="btn primary" href="#/registro">Crear cuenta gratis</a>
   </section>`;
+
+  // Pestañas de la demostración: cambian solas cada 5 s hasta que la persona toca una.
+  const tabs = [...view.querySelectorAll('[data-tab]')];
+  let idx = 0, auto = true;
+  const show = (i) => {
+    idx = i;
+    tabs.forEach((t, j) => t.setAttribute('aria-selected', String(j === i)));
+    $('#pane').innerHTML = demoPane(tabs[i].dataset.tab);
+  };
+  tabs.forEach((t, i) => { t.onclick = () => { auto = false; show(i); }; });
+  const timer = setInterval(() => {
+    if (!document.body.contains(tabs[0])) return clearInterval(timer);
+    if (auto && document.visibilityState === 'visible') show((idx + 1) % tabs.length);
+  }, 5000);
+
+  const take = (file) => file && askSignup(file);
+  for (const bar of view.querySelectorAll('.dropbar')) {
+    bar.ondragover = (e) => { e.preventDefault(); bar.classList.add('over'); };
+    bar.ondragleave = () => bar.classList.remove('over');
+    bar.ondrop = (e) => { e.preventDefault(); bar.classList.remove('over'); take(e.dataTransfer.files[0]); };
+    bar.querySelector('input').onchange = (e) => take(e.target.files[0]);
+  }
+
+  // Barra fija abajo cuando la principal ya no se ve.
+  const dock = $('#dock');
+  dock.innerHTML = dropBar('dfile');
+  const dbar = dock.querySelector('.dropbar');
+  dbar.ondragover = (e) => { e.preventDefault(); dbar.classList.add('over'); };
+  dbar.ondragleave = () => dbar.classList.remove('over');
+  dbar.ondrop = (e) => { e.preventDefault(); dbar.classList.remove('over'); take(e.dataTransfer.files[0]); };
+  dbar.querySelector('input').onchange = (e) => take(e.target.files[0]);
+  const io = new IntersectionObserver(([en]) => { dock.hidden = en.isIntersecting || !document.body.classList.contains('home'); });
+  io.observe(view.querySelector('.hero2 .dropbar'));
+  state.homeObserver = io;
 }
 
 // ---------------- Autenticación ----------------
@@ -122,6 +218,7 @@ function viewAuth(mode) {
   view.innerHTML = `<div class="auth"><div class="card">
     <h2>${reg ? 'Crea tu cuenta' : 'Bienvenido de nuevo'}</h2>
     <p class="muted">${reg ? 'Empieza gratis, sin tarjeta.' : 'Entra para ver tus proyectos.'}</p>
+    ${state.pendingFile ? `<p class="notice info small">Tu video <b>${esc(state.pendingFile.name)}</b> se subirá en cuanto entres.</p>` : ''}
     <form id="f" novalidate>
       ${reg ? '<div class="field"><label for="name">Nombre</label><input id="name" name="name" autocomplete="name" required maxlength="80"></div>' : ''}
       <div class="field"><label for="email">Correo electrónico</label><input id="email" name="email" type="email" autocomplete="email" required></div>
@@ -256,6 +353,13 @@ async function viewDashboard() {
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (!user.emailVerified) return pick(); if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0], L); };
   input.onchange = () => input.files[0] && uploadFile(input.files[0], L);
 
+  // Video elegido en la portada antes de crear la cuenta: se sube ahora.
+  if (state.pendingFile) {
+    const f = state.pendingFile;
+    if (user.emailVerified) { state.pendingFile = null; uploadFile(f, L); return; }
+    toast(`Confirma tu correo y luego sube ${f.name}.`);
+    state.pendingFile = null;
+  }
   if (projects.some((p) => p.status === 'queued' || p.status === 'analyzing')) schedule(viewDashboard, 3000);
 }
 
@@ -754,6 +858,11 @@ async function route() {
   const [path] = location.hash.replace(/^#/, '').split('?');
   const parts = path.split('/').filter(Boolean);
   renderNav();
+  const home = !parts.length;
+  document.body.classList.toggle('home', home);
+  $('#announce').hidden = !home;
+  state.homeObserver?.disconnect(); state.homeObserver = null;
+  $('#dock').hidden = true; $('#dock').innerHTML = '';
   view.style.animation = 'none'; void view.offsetWidth; view.style.animation = '';
   try {
     if (!parts.length) viewHome();
