@@ -71,7 +71,7 @@ test('Groq: transcripción, momentos con IA, clip con subtítulos y texto para p
   assert.equal(p.project.hasTranscript, true);
   assert.equal(seen.transcribe, 1);
   assert.match(seen.chat[0], /\[10\.0-15\.0\] Frase número 2/);
-  assert.deepEqual(p.clips.map((k) => [k.start, k.end, k.title]), [[10, 35, 'Momento clave']]);
+  assert.deepEqual(p.clips.map((k) => [k.start, k.end, k.title]), [[10, 70, 'Momento clave']]);
 
   const clip = p.clips[0];
   await c.post(`/api/clips/${clip.id}/render`, {});
@@ -85,7 +85,7 @@ test('Groq: transcripción, momentos con IA, clip con subtítulos y texto para p
   const cp = await c.post(`/api/clips/${clip.id}/copy`);
   assert.equal(cp.status, 200, JSON.stringify(cp.body));
   assert.deepEqual(cp.body.copy, { title: 'Lo que nadie te dice', description: 'Míralo hasta el final.', hashtags: ['tips', 'viral'] });
-  assert.match(seen.chat[1], /<clip>\nFrase número 2 Frase número 3 .*Frase número 6\n<\/clip>/);
+  assert.match(seen.chat[1], /<clip>\nFrase número 2 Frase número 3 .*Frase número 13\n<\/clip>/);
 });
 
 test('límite de uso de la IA: el proyecto no se pierde, usa audio y se puede reintentar con IA', async () => {

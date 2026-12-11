@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip } from './media.js';
-import { transcribe, selectMoments, NotConfiguredError, friendlyAiError } from './ai.js';
+import { transcribe, selectMoments, NotConfiguredError, friendlyAiError, CLIP_MIN_SEC } from './ai.js';
 import { PLANS, userPlan } from './plans.js';
 import { newId } from './util.js';
 
@@ -88,8 +88,8 @@ export class JobQueue {
     try {
       set('analyzing', 'Preparando video…');
       const info = await probe(p.video_path);
-      // Alrededor de un momento por minuto de video, hasta el máximo del plan.
-      const count = Math.min(plan.maxClipsPerProject, Math.max(3, Math.ceil(info.duration / 60)));
+      // Un momento por cada ~80 s de video (los clips duran de 1:00 a 1:35), hasta el máximo del plan.
+      const count = Math.min(plan.maxClipsPerProject, Math.max(3, Math.ceil(info.duration / 80)));
       let moments = null, method = 'audio', transcript = null, note = null;
 
       if (info.hasAudio) {
@@ -129,12 +129,12 @@ export class JobQueue {
         }
         if (!moments?.length) {
           set('analyzing', 'Analizando la intensidad del audio…');
-          moments = momentsFromAudio(await audioEnergy(p.video_path), info.duration, { count });
+          moments = momentsFromAudio(await audioEnergy(p.video_path), info.duration, { count, clipLen: CLIP_MIN_SEC });
           method = 'audio';
         }
       } else {
         // Sin audio: tramos repartidos uniformemente (explicado al usuario como tal).
-        const len = Math.min(30, info.duration);
+        const len = Math.min(CLIP_MIN_SEC, info.duration);
         moments = Array.from({ length: Math.min(count, Math.max(1, Math.floor(info.duration / len))) }, (_, i) => {
           const start = +(i * (info.duration / Math.min(count, Math.max(1, Math.floor(info.duration / len))))).toFixed(2);
           return { start, end: +Math.min(info.duration, start + len).toFixed(2), title: `Fragmento ${i + 1}`, score: null,
