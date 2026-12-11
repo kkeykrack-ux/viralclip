@@ -207,7 +207,7 @@ const COPY_SCHEMA = {
 };
 const COPY_SYSTEM = `Eres community manager experto en TikTok, YouTube Shorts e Instagram Reels.
 Recibes lo que se dice en un clip corto. Escribe el texto para publicarlo: un título con gancho, una descripción breve con llamada a la acción y hashtags relevantes (mezcla de temáticos y de alcance, sin inventar datos que no estén en el clip).
-Escribe en el mismo idioma en que se habla en el clip. No uses comillas alrededor del título.`;
+Escribe siempre en español (título, descripción y hashtags), igual que los títulos de los momentos, aunque en el clip se hable otro idioma. No uses comillas alrededor del título.`;
 
 export async function writePostCopy(cfg, { text, title }) {
   if (!llm(cfg)) throw new NotConfiguredError('La IA no está configurada (falta ANTHROPIC_API_KEY o GROQ_API_KEY).');
