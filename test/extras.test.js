@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { startApp, client, makeVideo, waitFor } from './helpers.js';
 import { JobQueue } from '../src/jobs.js';
-import { buildAss, renderClip } from '../src/media.js';
+import { buildAss, CAPTION_STYLES, renderClip } from '../src/media.js';
 import { openDb } from '../src/db.js';
 
 const VID = path.join(os.tmpdir(), 'vc-fixture-12s-noaudio.mp4');
@@ -26,6 +26,11 @@ test('estilos de subtítulos generan ASS distintos', () => {
   assert.match(k, /HOLA \{\\c&H003DE6FF&\}MUNDO/);
   assert.match(buildAss(w, 0, 5, 720, 1280, { style: 'resalte' }), /\\3c&H00552DFF&\\bord\d+\\shad0\}HOLA/); // marcador detrás
   assert.doesNotMatch(buildAss(w, 0, 5, 720, 1280, { style: 'palabra' }), /HOLA MUNDO|HOLA \{/); // una palabra cada vez
+  for (const key of Object.keys(CAPTION_STYLES)) { // todos los estilos generan un ASS válido con su fuente
+    const a = buildAss(w, 0, 5, 720, 1280, { style: key });
+    assert.match(a, new RegExp(`Style: Main,${CAPTION_STYLES[key].font},\\d+,&H[0-9A-F]{8},`), key);
+    assert.match(a, /Dialogue: .*HOLA|Dialogue: .*hola/i, key);
+  }
   assert.doesNotMatch(c, /\\k/);
   assert.match(c, /hola mundo/);
   assert.match(c, /,5,\d+,\d+,0,1$/m); // alineación central, margen 0

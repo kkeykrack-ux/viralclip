@@ -175,6 +175,16 @@ export const CAPTION_STYLES = {
   manuscrito: { label: 'Manuscrito', font: 'Caveat', bold: true, size: 0.075, upper: false, mode: 'color', hi: '&H003DE6FF&', words: 4, outline: 0.06 },
   clasico: { label: 'Simple blanco', font: 'Montserrat ExtraBold', size: 0.05, upper: false, mode: 'plain', words: 5 },
   caja: { label: 'Caja negra', font: 'Montserrat ExtraBold', size: 0.045, upper: false, mode: 'plain', box: true, words: 5 },
+  comic: { label: 'Cómic', font: 'Bangers', size: 0.088, upper: true, mode: 'color', hi: '&H003DE6FF&', words: 3, outline: 0.1, shadow: 0.07 },
+  bestia: { label: 'Bestia', font: 'Luckiest Guy', size: 0.068, upper: true, mode: 'color', hi: '&H006BFF3D&', words: 2, outline: 0.14, shadow: 0.1 },
+  neon: { label: 'Neón', font: 'Poppins ExtraBold', size: 0.068, upper: true, mode: 'color', hi: '&H00D84FFF&', words: 3, outc: '&H00FFE500&', outline: 0.07, shadow: 0, glow: 9 },
+  limpio: { label: 'Limpio', font: 'Poppins ExtraBold', size: 0.06, upper: false, mode: 'color', hi: '&H003DE6FF&', words: 4, outline: 0.05, shadow: 0.07, shc: '&H70000000&' },
+  burbuja: { label: 'Burbuja amarilla', font: 'Lilita One', size: 0.068, upper: true, mode: 'marker', hi: '&H0000D7FF&', hiText: '&H00000000&', words: 3, outline: 0.1 },
+  impacto: { label: 'Impacto rojo', font: 'Archivo Black', size: 0.06, upper: true, mode: 'marker', hi: '&H002300E6&', words: 3 },
+  gamer: { label: 'Gamer', font: 'Russo One', size: 0.06, upper: true, mode: 'color', hi: '&H00FFE500&', words: 3, outc: '&H00400A1E&', outline: 0.13, shadow: 0.06 },
+  rotulador: { label: 'Rotulador', font: 'Permanent Marker', size: 0.064, upper: true, mode: 'color', hi: '&H00008AFF&', words: 3, outline: 0.1 },
+  pop3d: { label: 'Pop 3D', font: 'Titan One', size: 0.066, upper: true, mode: 'color', hi: '&H003DE6FF&', words: 3, outline: 0.09, shadow: 0.1, shc: '&H00F72F7B&' },
+  elegante: { label: 'Elegante', font: 'DM Serif Display', italic: true, size: 0.078, upper: false, mode: 'color', hi: '&H0042C5F5&', words: 4, outline: 0.05, shadow: 0.06 },
 };
 export const CAPTION_POSITIONS = ['bottom', 'middle'];
 export const FONTS_DIR = fileURLToPath(new URL('../public/fonts/', import.meta.url));
@@ -203,7 +213,9 @@ export function buildAss(words, clipStart, clipEnd, W, H, { style = 'karaoke', p
   const outW = st.box ? Math.round(fs / 3.5) : Math.max(3, Math.round(fs * (st.outline ?? 0.12)));
   const shad = st.box ? 0 : Math.round(fs * (st.shadow ?? 0.05));
   // Con caja (BorderStyle 3) el color de contorno es el fondo de la caja.
-  const style0 = `Style: Main,${st.font},${fs},&H00FFFFFF,&H00FFFFFF,${st.box ? '&H33000000' : '&H00000000'},&H99000000,${st.bold ? -1 : 0},0,0,0,100,100,${st.upper ? 1 : 0},0,${st.box ? 3 : 1},${outW},${shad},${align},${Math.round(W * 0.07)},${Math.round(W * 0.07)},${marginV},1`;
+  const color = st.color || '&H00FFFFFF&', outc = st.outc || '&H00000000&';
+  const sc = (c) => c.replace(/&$/, ''); // en la línea Style los colores van sin «&» final
+  const style0 = `Style: Main,${st.font},${fs},${sc(color)},${sc(color)},${st.box ? '&H33000000' : sc(outc)},${sc(st.shc || '&H99000000')},${st.bold ? -1 : 0},${st.italic ? -1 : 0},0,0,100,100,${st.upper ? 1 : 0},0,${st.box ? 3 : 1},${outW},${shad},${align},${Math.round(W * 0.07)},${Math.round(W * 0.07)},${marginV},1`;
   const head = `[Script Info]
 ScriptType: v4.00+
 PlayResX: ${W}
@@ -221,7 +233,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   const T = (t) => Math.max(0, t - clipStart);
   const end = clipEnd - clipStart;
   const txt = (w) => assEscape(st.upper ? w.word.trim().toUpperCase() : w.word.trim());
-  const pop = (from) => `{\\fscx${from}\\fscy${from}\\t(0,110,\\fscx100\\fscy100)}`;
+  const glow = st.glow ? `{\\blur${Math.round(fs * st.glow / 100)}}` : ''; // brillo tipo neón
+  const pop = (from) => `${glow}{\\fscx${from}\\fscy${from}\\t(0,110,\\fscx100\\fscy100)}`;
   const ev = [];
   const add = (s, e, text) => { if (e - s >= 0.05 && s < end) ev.push(`Dialogue: 0,${assTime(s)},${assTime(Math.min(e, end))},Main,,0,0,0,,${text}`); };
   lines.forEach((ln, i) => {
@@ -237,10 +250,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const parts = ln.map((x, j) => {
         if (j !== k) return txt(x);
         return st.mode === 'marker'
-          ? `\\h{\\3c${st.hi}\\bord${Math.round(fs * 0.17)}\\shad0}${txt(x)}{\\3c&H00000000&\\bord${outW}\\shad${shad}}\\h`
-          : `{\\c${st.hi}}${txt(x)}{\\c&H00FFFFFF&}`;
+          ? `\\h{\\3c${st.hi}${st.hiText ? `\\1c${st.hiText}` : ''}\\bord${Math.round(fs * 0.17)}\\shad0}${txt(x)}{\\3c${outc}\\1c${color}\\bord${outW}\\shad${shad}}\\h`
+          : `{\\c${st.hi}}${txt(x)}{\\c${color}}`;
       });
-      add(ws, we, (k === 0 ? pop(85) : '') + parts.join(' '));
+      add(ws, we, (k === 0 ? pop(85) : glow) + parts.join(' '));
     });
   });
   return head + ev.join('\n') + '\n';
