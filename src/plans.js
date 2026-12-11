@@ -17,7 +17,15 @@ export const BILLING = {
   yearly: { key: 'yearly', label: 'Pro anual', price: '79.99', interval: 'YEAR' },
 };
 
+// Los dueños de la plataforma (ADMIN_EMAILS) usan siempre Pro, sin pagar.
+const owners = new Set();
+export function setOwnerEmails(emails = []) {
+  owners.clear();
+  for (const e of emails) owners.add(String(e).trim().toLowerCase());
+}
+
 export function userPlan(user, now = Date.now()) {
+  if (user?.email && owners.has(String(user.email).toLowerCase())) return PLANS.pro;
   if (user.plan === 'pro' && user.pro_until && user.pro_until > now) return PLANS.pro;
   return PLANS.free;
 }

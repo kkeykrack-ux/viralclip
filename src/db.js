@@ -115,6 +115,8 @@ const COLUMNS = [
   // Las cuentas que ya existían antes de la verificación de correo se dan por verificadas.
   ['users', 'email_verified_at', 'INTEGER', 'UPDATE users SET email_verified_at = created_at'],
   ['clips', 'post_copy', 'TEXT'],
+  // Frase gancho, categoría y desglose de la puntuación de la IA (JSON).
+  ['clips', 'ai_meta', 'TEXT'],
 ];
 function migrate(db) {
   for (const [table, col, type, after] of COLUMNS) {

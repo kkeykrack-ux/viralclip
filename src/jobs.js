@@ -88,7 +88,8 @@ export class JobQueue {
     try {
       set('analyzing', 'Preparando video…');
       const info = await probe(p.video_path);
-      const count = Math.min(plan.maxClipsPerProject, Math.max(1, Math.round(info.duration / 120)) + 2);
+      // Alrededor de un momento por minuto de video, hasta el máximo del plan.
+      const count = Math.min(plan.maxClipsPerProject, Math.max(3, Math.ceil(info.duration / 60)));
       let moments = null, method = 'audio', transcript = null, note = null;
 
       if (info.hasAudio) {
@@ -143,18 +144,31 @@ export class JobQueue {
         note = 'El video no tiene audio, así que no hay detección de momentos ni subtítulos.';
       }
 
-      const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at)
-                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?)`);
+      const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at, ai_meta)
+                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?,?)`);
       db.transaction(() => {
         db.prepare("DELETE FROM clips WHERE project_id=? AND status='suggested' AND source!='manual'").run(projectId);
-        for (const m of moments) ins.run(newId(), projectId, p.user_id, m.title, m.reason, m.score, m.start, m.end, method, transcript?.words.length ? 1 : 0, Date.now());
+        for (const m of moments) ins.run(newId(), projectId, p.user_id, m.title, m.reason, m.score, m.start, m.end, method, transcript?.words.length ? 1 : 0, Date.now(),
+          m.hook || m.category || m.breakdown ? JSON.stringify({ hook: m.hook, category: m.category, breakdown: m.breakdown }) : null);
         db.prepare("UPDATE projects SET status='ready', status_detail=?, detection_method=? WHERE id=?").run(note, method, projectId);
       })();
+      if (this.cfg.autoRender) this.queueSuggested(projectId, plan);
     } catch (e) {
       set('error', `No se pudo analizar el video: ${e.message}`.slice(0, 500));
     } finally {
       fs.rmSync(work, { recursive: true, force: true });
     }
+  }
+
+  // Genera sin esperar al usuario los momentos sugeridos, del mejor al peor, hasta el máximo del plan.
+  queueSuggested(projectId, plan) {
+    const db = this.db;
+    const busy = db.prepare("SELECT COUNT(*) n FROM clips WHERE project_id=? AND status IN ('done','queued','rendering')").get(projectId).n;
+    const ids = db.prepare("SELECT id FROM clips WHERE project_id=? AND status='suggested' ORDER BY score DESC, start_sec")
+      .all(projectId).slice(0, Math.max(0, plan.maxClipsPerProject - busy)).map((c) => c.id);
+    const q = db.prepare("UPDATE clips SET status='queued', status_detail='En cola…' WHERE id=?");
+    db.transaction(() => ids.forEach((id) => q.run(id)))();
+    for (const id of ids) this.push('render', id);
   }
 
   async render(clipId) {

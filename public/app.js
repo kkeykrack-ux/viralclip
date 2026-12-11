@@ -343,6 +343,9 @@ async function viewProject(id) {
     return;
   }
 
+  // El momento con mejor puntuación de la IA lleva la etiqueta «Mejor momento».
+  const best = clips.filter((c) => c.ai && c.score).sort((a, b) => b.score - a.score)[0];
+  p.bestClipId = clips.filter((c) => c.ai).length > 1 ? best?.id : null;
   const clipsHtml = clips.length ? clips.map((c) => clipCard(c, p)).join('') : '<div class="card empty">No hay momentos todavía. Crea uno manual desde el reproductor.</div>';
   if (keepPlayer) {
     // Solo reemplaza las tarjetas cuyo estado cambió: no interrumpe la reproducción ni lo que el usuario esté editando.
@@ -454,14 +457,17 @@ async function generateCopy(id) {
   toast(`Texto generado. Te quedan ${r.remaining} hoy.`);
 }
 
+const BREAKDOWN = [['hook', 'Gancho'], ['value', 'Valor'], ['standalone', 'Se entiende solo'], ['emotion', 'Emoción']];
 function clipCard(c, p) {
   if (c.postCopy) postCopies.set(c.id, c.postCopy);
   const working = c.status === 'queued' || c.status === 'rendering';
   const subsDisabled = !p.hasTranscript;
   return `<div class="card clip" data-id="${esc(c.id)}" data-sig="${esc(clipSig(c))}">
-    <div class="hd"><div><h3>${esc(c.title)}</h3><span class="small muted">${SOURCE[c.source] || ''} · ${fmtTime(c.start)} – ${fmtTime(c.end)} (${Math.round(c.end - c.start)} s)</span></div>
-      ${c.score ? `<span class="score" title="Potencial estimado">${c.score}</span>` : ''}</div>
+    <div class="hd"><div>${c.id === p.bestClipId || c.ai?.category ? `<div class="tags">${c.id === p.bestClipId ? '<span class="chip lime">★ Mejor momento</span>' : ''}${c.ai?.category ? `<span class="chip">${esc(c.ai.category)}</span>` : ''}</div>` : ''}<h3>${esc(c.title)}</h3><span class="small muted">${SOURCE[c.source] || ''} · ${fmtTime(c.start)} – ${fmtTime(c.end)} (${Math.round(c.end - c.start)} s)</span></div>
+      ${c.score ? `<span class="score" title="Potencial viral estimado (1–100)">${c.score}</span>` : ''}</div>
+    ${c.ai?.hook ? `<blockquote class="hook">«${esc(c.ai.hook)}»</blockquote>` : ''}
     ${c.reason ? `<p class="muted small" style="margin:0">${esc(c.reason)}</p>` : ''}
+    ${c.ai?.breakdown ? `<div class="breakdown">${BREAKDOWN.map(([k, label]) => `<span title="${label}: ${c.ai.breakdown[k]} de 10"><i style="width:${c.ai.breakdown[k] * 10}%"></i>${label} <b>${c.ai.breakdown[k]}</b></span>`).join('')}</div>` : ''}
     <div class="times">
       <div><label>Inicio</label><div class="with"><input name="start" value="${fmtTime(c.start)}" inputmode="decimal" ${working ? 'disabled' : ''}><button class="btn sm" data-a="setstart" title="Usar posición actual del reproductor" ${working ? 'disabled' : ''}>⇤</button></div></div>
       <div><label>Fin</label><div class="with"><input name="end" value="${fmtTime(c.end)}" inputmode="decimal" ${working ? 'disabled' : ''}><button class="btn sm" data-a="setend" title="Usar posición actual del reproductor" ${working ? 'disabled' : ''}>⇥</button></div></div>
@@ -654,7 +660,7 @@ async function viewAccount() {
     <div class="card" style="display:grid;gap:12px">
       <div><span class="small muted">Nombre</span><div>${esc(user.name)}</div></div>
       <div><span class="small muted">Correo</span><div>${esc(user.email)}</div></div>
-      <div><span class="small muted">Plan</span><div>${esc(user.planName)}${user.plan === 'pro' ? ` · hasta el ${fmtDate(user.proUntil)}` : ''} <a class="small" href="#/planes">Gestionar</a></div></div>
+      <div><span class="small muted">Plan</span><div>${esc(user.planName)}${user.plan === 'pro' ? (user.proUntil ? ` · hasta el ${fmtDate(user.proUntil)}` : ' · cuenta de dueño, sin vencimiento') : ''} <a class="small" href="#/planes">Gestionar</a></div></div>
       <div><span class="small muted">Uso este mes</span><div>${user.usage.videos} de ${user.limits.videosPerMonth} videos</div></div>
       <div><button class="btn" id="logout">Cerrar sesión</button></div>
     </div>

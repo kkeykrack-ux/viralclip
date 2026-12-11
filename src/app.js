@@ -7,7 +7,7 @@ import {
   hashPassword, verifyPassword, createSession, destroySession, sessionCookie,
   loadUser, requireUser, sameOrigin, rateLimit, publicUser,
 } from './auth.js';
-import { PLANS, BILLING, userPlan, monthStart, projectExpiry } from './plans.js';
+import { PLANS, BILLING, userPlan, monthStart, projectExpiry, setOwnerEmails } from './plans.js';
 import { groupLines, replaceLines, CAPTION_STYLES, CAPTION_POSITIONS } from './media.js';
 import { aiStatus, paypalReady } from './config.js';
 import { ingestVideo, projectDir } from './jobs.js';
@@ -27,6 +27,7 @@ class HttpError extends Error { constructor(status, msg) { super(msg); this.stat
 const fail = (status, msg) => { throw new HttpError(status, msg); };
 
 export function createApp({ cfg, db, queue, paypal, mailer = null, log = console }) {
+  setOwnerEmails(cfg.adminEmails);
   const app = express();
   app.disable('x-powered-by');
   // Confía en proxies locales o de red privada (Caddy/nginx en el mismo host o en Docker) para obtener la IP real.
@@ -237,6 +238,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     id: c.id, projectId: c.project_id, title: c.title, reason: c.reason, score: c.score, start: c.start_sec, end: c.end_sec,
     source: c.source, status: c.status, statusDetail: c.status_detail, layout: c.layout, subtitles: Boolean(c.subtitles),
     captionStyle: c.caption_style, captionPos: c.caption_pos, postCopy: c.post_copy ? JSON.parse(c.post_copy) : null,
+    ai: c.ai_meta ? JSON.parse(c.ai_meta) : null,
     createdAt: c.created_at, renderedAt: c.rendered_at, file: c.status === 'done' ? `/api/clips/${c.id}/file` : null,
   });
 

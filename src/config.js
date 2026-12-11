@@ -28,6 +28,8 @@ export function getConfig(env = process.env) {
     backupKeep: Math.max(1, Number(env.BACKUP_KEEP || 14)),
     backupIntervalHours: Number(env.BACKUP_INTERVAL_HOURS ?? 24), // 0 = sin copias automáticas
     minFreeDiskMB: Number(env.MIN_FREE_DISK_MB ?? 1024),
+    // Generar los clips automáticamente en cuanto termina el análisis (AUTO_RENDER=0 lo desactiva).
+    autoRender: env.AUTO_RENDER !== '0',
     adminEmails: (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
     trustProxy: env.TRUST_PROXY || 'loopback, uniquelocal',
     workerConcurrency: Math.max(1, Number(env.WORKER_CONCURRENCY || 1)),
