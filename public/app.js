@@ -660,7 +660,7 @@ async function viewAccount() {
     <div class="card" style="display:grid;gap:12px">
       <div><span class="small muted">Nombre</span><div>${esc(user.name)}</div></div>
       <div><span class="small muted">Correo</span><div>${esc(user.email)}</div></div>
-      <div><span class="small muted">Plan</span><div>${esc(user.planName)}${user.plan === 'pro' ? ` · hasta el ${fmtDate(user.proUntil)}` : ''} <a class="small" href="#/planes">Gestionar</a></div></div>
+      <div><span class="small muted">Plan</span><div>${esc(user.planName)}${user.plan === 'pro' ? (user.proUntil ? ` · hasta el ${fmtDate(user.proUntil)}` : ' · cuenta de dueño, sin vencimiento') : ''} <a class="small" href="#/planes">Gestionar</a></div></div>
       <div><span class="small muted">Uso este mes</span><div>${user.usage.videos} de ${user.limits.videosPerMonth} videos</div></div>
       <div><button class="btn" id="logout">Cerrar sesión</button></div>
     </div>

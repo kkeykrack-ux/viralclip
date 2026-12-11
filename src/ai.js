@@ -96,7 +96,7 @@ export async function transcribe(cfg, videoFile, duration, workDir, language) {
   return { language: lang, words, segments };
 }
 
-export const CATEGORIES = ['Consejo', 'Historia', 'Humor', 'Revelación', 'Opinión fuerte', 'Emoción', 'Dato curioso', 'Frase citable'];
+export const CATEGORIES = ['Humor', 'Drama', 'Momento clave', 'Se le escapó', 'Revelación', 'Historia', 'Consejo', 'Frase citable'];
 const SCORE = (description) => ({ type: 'integer', description });
 const MOMENTS_SCHEMA = {
   type: 'object',
@@ -134,22 +134,29 @@ const MOMENTS_SCHEMA = {
 };
 
 const SYSTEM = `Eres editor jefe de una agencia que convierte videos largos en Shorts, TikToks y Reels que se vuelven virales.
-Recibes la transcripción con marcas de tiempo de un video largo (puede estar en cualquier idioma). Elige los fragmentos que funcionarían SOLOS como clip corto.
+Recibes la transcripción con marcas de tiempo de un video largo (puede estar en cualquier idioma). Tu trabajo es encontrar TODOS los momentos que funcionarían solos como clip corto, no solo unos pocos.
+
+Busca sobre todo:
+- Humor: bromas, chistes, comentarios graciosos, risas, situaciones absurdas.
+- Drama: discusiones, tensión, desacuerdos, momentos incómodos, emoción fuerte.
+- Momentos clave: la idea más importante, un dato que sorprende, una revelación.
+- Lo que se le escapa a la persona: confesiones, comentarios sin filtro, algo que dice sin pensar, un error o una reacción espontánea.
+- También: historias personales, consejos muy útiles y frases que se pueden citar.
 
 Cómo es un buen clip:
-- Empieza directamente en el gancho: una pregunta, una afirmación sorprendente, un dato, el inicio de una historia o una opinión fuerte. Nunca empieza con muletillas ni conectores ("y entonces", "bueno", "como decía") ni a mitad de una idea.
-- Tiene una idea completa y termina en su conclusión, remate o frase final; no se corta a mitad de la explicación.
-- Se entiende sin contexto previo.
-- Dura idealmente entre 20 y 45 segundos (mínimo 15, máximo 60).
+- Empieza directamente en el gancho: la frase que hace que alguien deje de deslizar. Nunca empieza con muletillas ni conectores ("y entonces", "bueno", "como decía") ni a mitad de una idea.
+- Tiene una idea completa y termina en el remate, la reacción o la conclusión; no se corta a mitad de la explicación ni antes de la risa.
+- Se entiende sin haber visto el resto del video.
+- Dura entre 30 y 60 segundos; lo ideal es 45–60 segundos. Si el momento es corto, incluye el contexto justo antes o la reacción justo después para llegar a esa duración.
 
 Evita: presentaciones y saludos, despedidas, peticiones de suscripción, patrocinios y anuncios, y momentos que solo tienen sentido viendo la imagen.
 
 Reglas:
 - Usa solo tiempos de inicio y fin de segmentos de la transcripción.
-- Los clips no se solapan y, si es posible, tratan temas distintos.
+- Los clips no se solapan. Recorre el video completo, del principio al final.
+- Devuelve tantos clips buenos como haya, hasta el máximo pedido. No rellenes con momentos flojos solo para llegar al número.
 - Puntúa con honestidad cada criterio de 1 a 10; reserva el 9–10 para momentos realmente excepcionales.
 - El título es un titular que da ganas de verlo, no un resumen ("Solo un jugador del Mundial vive en Haití", no "Habla de los jugadores").
-- Si el material no da para tantos clips buenos, devuelve menos: es mejor 2 clips excelentes que 5 mediocres.
 - Títulos, razones y categorías en español; la frase gancho, tal como se dice en el video.`;
 
 // Puntuación final 1–100 calculada en el servidor a partir de los criterios, para que sea comparable entre videos.
@@ -219,7 +226,7 @@ export async function selectMoments(cfg, transcript, duration, count) {
   const lines = transcript.segments.map((s) => `[${s.start.toFixed(1)}-${s.end.toFixed(1)}] ${s.text}`).join('\n');
   const data = await llmJson(cfg, {
     system: SYSTEM, schema: MOMENTS_SCHEMA, effort: 'medium', maxTokens: 16000,
-    user: `Duración total: ${duration.toFixed(1)} s. Elige hasta ${count} clips.\n\n<transcripcion>\n${lines}\n</transcripcion>`,
+    user: `Duración total: ${duration.toFixed(1)} s. Encuentra hasta ${count} clips (los que de verdad valgan la pena), repartidos por todo el video.\n\n<transcripcion>\n${lines}\n</transcripcion>`,
   });
   return sanitizeMoments(data.clips, transcript.segments, duration, count);
 }

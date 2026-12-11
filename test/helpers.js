@@ -26,7 +26,7 @@ export async function makeVideo(file, { seconds = 90, audio = true, w = 1280, h 
 
 export async function startApp(envOverrides = {}, { mailer = null } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vc-test-'));
-  const cfg = getConfig({ DATA_DIR: dataDir, PORT: '0', MIN_FREE_DISK_MB: '0', ...envOverrides });
+  const cfg = getConfig({ DATA_DIR: dataDir, PORT: '0', MIN_FREE_DISK_MB: '0', AUTO_RENDER: '0', ...envOverrides });
   const db = openDb(cfg.dbFile);
   const queue = new JobQueue(db, cfg, quietLog);
   const paypal = new PayPal(cfg);
