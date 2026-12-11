@@ -5,6 +5,7 @@ import path from 'node:path';
 import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip } from './media.js';
 import { transcribe, selectMoments, NotConfiguredError, friendlyAiError, CLIP_MIN_SEC } from './ai.js';
 import { PLANS, userPlan } from './plans.js';
+import { analyzeFraming, planFraming } from './framing.js';
 import { newId } from './util.js';
 
 export function projectDir(cfg, userId, projectId) {
@@ -145,7 +146,7 @@ export class JobQueue {
       }
 
       const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at, ai_meta, layout)
-                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?,?,'fit')`);
+                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?,?,'track')`);
       db.transaction(() => {
         db.prepare("DELETE FROM clips WHERE project_id=? AND status='suggested' AND source!='manual'").run(projectId);
         for (const m of moments) ins.run(newId(), projectId, p.user_id, m.title, m.reason, m.score, m.start, m.end, method, transcript?.words.length ? 1 : 0, Date.now(),
@@ -193,8 +194,19 @@ export class JobQueue {
         fs.writeFileSync(ass, buildAss(words, c.start_sec, c.end_sec, W, H, { style: c.caption_style, position: c.caption_pos }));
         assFile = ass;
       }
+      let track = null;
+      if (c.layout === 'track') {
+        set('rendering', 'Buscando a las personas…');
+        try {
+          const a = await analyzeFraming({ input: p.video_path, start: c.start_sec, end: c.end_sec, width: info.width, height: info.height,
+            onProgress: (f) => set('rendering', `Buscando a las personas… ${Math.floor(f * 100)}%`) });
+          track = planFraming({ ...a, dur: c.end_sec - c.start_sec, srcW: info.width, srcH: info.height });
+        } catch (e) {
+          console.warn(`[encuadre] no se pudo seguir a la persona, se usa plano completo: ${e.message}`);
+        }
+      }
       await renderClip({ input: p.video_path, out, start: c.start_sec, end: c.end_sec, resolution: plan.resolution,
-        layout: c.layout, assFile, watermark: plan.watermark, hasAudio: info.hasAudio,
+        layout: c.layout, track, assFile, watermark: plan.watermark, hasAudio: info.hasAudio,
         onProgress: (pct) => set('rendering', `Generando clip vertical… ${pct}%`) });
       db.prepare("UPDATE clips SET status='done', status_detail=NULL, output_path=?, rendered_at=? WHERE id=?").run(out, Date.now(), clipId);
     } catch (e) {

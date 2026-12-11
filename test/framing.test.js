@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { makeVideo } from './helpers.js';
+import { planFraming, trackExpr, fitEnable, analyzeFraming } from '../src/framing.js';
+import { renderClip, probe } from '../src/media.js';
+
+const face = (cx, w = 0.08) => ({ cx, w, h: w * 1.6, score: 0.9 });
+const at = (t, ...faces) => ({ t, faces });
+
+test('la cámara sigue a la persona con suavidad y usa plano completo donde no hay nadie', () => {
+  const samples = [at(0.3, face(0.3)), at(1, face(0.31)), at(1.6, face(0.33)), at(2.3, face(0.7)), at(3, face(0.72)),
+    at(3.6, face(0.71)), at(4.3), at(5, face(0.7)), at(6.3), at(7), at(7.6), at(8.3)];
+  const plan = planFraming({ samples, cuts: [6], dur: 9, srcW: 1920, srcH: 1080 });
+  assert.equal(plan.win, 0.45);
+  const [a, b] = plan.scenes;
+  assert.equal(a.mode, 'track');
+  assert.equal(a.keys[0][1], 0.3);
+  // Un salto puntual no mueve la cámara; dos seguidos sí, en una panorámica corta.
+  assert.equal(a.keys.length, 3);
+  assert.ok(a.keys[2][1] > 0.65 && a.keys[2][0] - a.keys[1][0] < 0.61);
+  assert.deepEqual([b.mode, b.start, b.end], ['fit', 6, 9]);
+  assert.equal(fitEnable(plan.scenes), 'between(t,6,9)');
+  assert.match(trackExpr(plan.scenes), /^if\(lt\(t,/);
+});
+
+test('grupo que cabe: se centra en todos; video vertical o sin caras: plano completo', () => {
+  const plan = planFraming({ samples: [at(0.3, face(0.4), face(0.56)), at(1, face(0.4), face(0.56))], cuts: [], dur: 2, srcW: 1920, srcH: 1080 });
+  assert.equal(plan.scenes[0].keys[0][1], 0.48);
+  assert.equal(planFraming({ samples: [at(0.3, face(0.5))], cuts: [], dur: 2, srcW: 1080, srcH: 1920 }), null);
+  assert.equal(planFraming({ samples: [at(0.3), at(1)], cuts: [], dur: 2, srcW: 1920, srcH: 1080 }), null);
+});
+
+test('render "Seguir a la persona" con escenas mixtas y análisis real sin caras', async () => {
+  const vid = await makeVideo(path.join(os.tmpdir(), 'vc-frame-src.mp4'), { seconds: 6, audio: false });
+  const a = await analyzeFraming({ input: vid, start: 1, end: 5, width: 1280, height: 720 });
+  assert.ok(a.samples.length >= 5);
+  assert.ok(a.samples.every((s) => s.faces.length === 0));
+  const track = { win: 0.45, scenes: [{ start: 0, end: 2, mode: 'track', keys: [[0, 0.3], [1, 0.3], [1.6, 0.7]] }, { start: 2, end: 4, mode: 'fit', keys: [] }] };
+  for (const t of [track, { ...track, scenes: [track.scenes[0]] }, null]) {
+    const out = path.join(os.tmpdir(), `vc-track-${Date.now()}.mp4`);
+    await renderClip({ input: vid, out, start: 0, end: 4, resolution: 720, layout: 'track', track: t, watermark: false, hasAudio: false });
+    const info = await probe(out);
+    assert.deepEqual([info.width, info.height], [720, 1280]);
+    fs.rmSync(out);
+  }
+});

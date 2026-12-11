@@ -1,6 +1,7 @@
 // Procesamiento de video real con ffmpeg/ffprobe.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { TRACK_ASPECT, trackExpr, fitEnable } from './framing.js';
 
 export function run(cmd, args, { timeoutMs = 6 * 3600e3, onStdout } = {}) {
   return new Promise((resolve, reject) => {
@@ -211,7 +212,7 @@ const fontArg = () => {
 };
 const filterPath = (p) => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 
-export function clipFilter({ W, H, layout, assFile, watermark }) {
+export function clipFilter({ W, H, layout, assFile, watermark, track }) {
   const bg = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,eq=brightness=-0.06`;
   const FIT_ZOOM = 1.25; // "Plano completo": se ve ~80% del ancho de un video horizontal, centrado.
   let g;
@@ -221,21 +222,32 @@ export function clipFilter({ W, H, layout, assFile, watermark }) {
     g = `[0:v]split=2[a][b];[a]${bg}[bg];[b]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg];` +
       `[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`;
   } else {
-    // Plano completo (por defecto): la escena casi entera, un poco más grande, sin cortar a las personas.
+    // Plano completo: la escena casi entera, un poco más grande, sin cortar a las personas.
     const fw = Math.round((W * FIT_ZOOM) / 2) * 2;
-    g = `[0:v]split=2[a][b];[a]${bg}[bg];[b]scale=${fw}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
-      `crop='min(iw,${W})':ih[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`;
+    const fit = `scale=${fw}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,crop='min(iw,${W})':ih`;
+    if (layout === 'track' && track) {
+      // Seguir a la persona: ventana más estrecha que sigue a las caras; en escenas sin personas, plano completo.
+      const cw = `trunc(min(iw,ih*${TRACK_ASPECT})/2)*2`;
+      const trk = `crop=w='${cw}':h=ih:x='clip(iw*(${trackExpr(track.scenes)})-ow/2,0,iw-ow)':y=0,scale=${W}:-2`;
+      const en = fitEnable(track.scenes);
+      g = en
+        ? `[0:v]split=3[a][b][c];[a]${bg}[bg];[b]${fit}[fit];[c]${trk}[trk];` +
+          `[bg][fit]overlay=(W-w)/2:(H-h)/2:enable='${en}'[m];[m][trk]overlay=(W-w)/2:(H-h)/2:enable='lt(${en},1)',setsar=1`
+        : `[0:v]split=2[a][c];[a]${bg}[bg];[c]${trk}[trk];[bg][trk]overlay=(W-w)/2:(H-h)/2,setsar=1`;
+    } else {
+      g = `[0:v]split=2[a][b];[a]${bg}[bg];[b]${fit}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`;
+    }
   }
   if (assFile) g += `,ass='${filterPath(assFile)}'`;
   if (watermark) g += `,drawtext=${fontArg()}:text='VIRALCLIP AI':fontcolor=white@0.7:fontsize=${Math.round(H / 42)}:borderw=2:bordercolor=black@0.45:x=(w-text_w)/2:y=h*0.05`;
   return g + '[v]';
 }
 
-export async function renderClip({ input, out, start, end, resolution, layout, assFile, watermark, hasAudio, onProgress }) {
+export async function renderClip({ input, out, start, end, resolution, layout, assFile, watermark, hasAudio, onProgress, track }) {
   const H = resolution === 1080 ? 1920 : 1280;
   const W = resolution === 1080 ? 1080 : 720;
   const args = ['-y', '-v', 'error', '-ss', String(start), '-i', input, '-t', String(end - start),
-    '-filter_complex', clipFilter({ W, H, layout, assFile, watermark }), '-map', '[v]'];
+    '-filter_complex', clipFilter({ W, H, layout, assFile, watermark, track }), '-map', '[v]'];
   if (hasAudio) args.push('-map', '0:a:0', '-c:a', 'aac', '-b:a', '128k', '-ac', '2');
   args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-r', '30',
     '-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', out);
