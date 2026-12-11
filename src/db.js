@@ -117,6 +117,8 @@ const COLUMNS = [
   ['clips', 'post_copy', 'TEXT'],
   // Frase gancho, categoría y desglose de la puntuación de la IA (JSON).
   ['clips', 'ai_meta', 'TEXT'],
+  // Ajustes elegidos antes de procesar (duración, tramo, subtítulos, encuadre…), en JSON.
+  ['projects', 'settings', 'TEXT'],
 ];
 function migrate(db) {
   for (const [table, col, type, after] of COLUMNS) {

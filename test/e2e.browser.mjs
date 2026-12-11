@@ -80,6 +80,11 @@ try {
   await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/2-panel-vacio.png` });
 
   await page.setInputFiles('#file', VID);
+  // Pantalla de ajustes antes de procesar: vista previa, estilos y «Obtener clips».
+  await page.waitForSelector('.cfg');
+  await page.waitForSelector('#vinfo:has-text("min")');
+  await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/2b-ajustes.png`, fullPage: true });
+  await page.click('#getclips');
   await page.waitForURL(/#\/proyecto\//, { timeout: 60e3 });
   await page.waitForSelector('#player', { timeout: 120e3 });
   await page.waitForSelector('.clip');

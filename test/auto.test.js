@@ -42,3 +42,32 @@ test('al subir un video los momentos se generan solos, sin pulsar «Generar clip
   for (const k of done.clips) assert.equal(k.status, 'done', k.statusDetail);
   assert.equal((await c.get(done.clips[0].file)).status, 200);
 });
+
+test('los ajustes elegidos antes de procesar se guardan y se aplican a los momentos', async () => {
+  const c = client(ctx.base);
+  await c.register('ajustes@example.com');
+  const up = await c.upload(VID, 'clase.mp4', {
+    length: 'short', layout: 'fit', subtitles: 'false', captionStyle: 'caja', captionPos: 'middle', autoRender: 'false', from: 20, to: 80,
+  });
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  assert.deepEqual(up.body.project.settings, {
+    length: 'short', layout: 'fit', subtitles: false, captionStyle: 'caja', captionPos: 'middle', autoRender: false, from: 20, to: 80,
+  });
+  const done = await waitFor(async () => {
+    const r = await c.get(`/api/projects/${up.body.project.id}`);
+    return ['ready', 'error'].includes(r.body.project.status) && r.body;
+  });
+  assert.equal(done.project.status, 'ready', done.project.statusDetail);
+  assert.ok(done.clips.length >= 1);
+  for (const k of done.clips) {
+    assert.equal(k.status, 'suggested'); // sin generación automática
+    assert.deepEqual([k.layout, k.captionStyle, k.captionPos, k.subtitles], ['fit', 'caja', 'middle', false]);
+    assert.ok(k.start >= 19 && k.end <= 81, `${k.start}-${k.end} dentro del tramo`);
+    assert.ok(k.end - k.start <= 60.5, 'clip corto');
+  }
+  // Valores inválidos: se usan los predeterminados.
+  const bad = await c.upload(VID, 'x.mp4', { length: 'eterno', layout: 'zoom', captionStyle: 'nope', from: 50, to: 52 });
+  assert.equal(bad.body.project.settings.length, 'auto');
+  assert.equal(bad.body.project.settings.layout, 'track');
+  assert.equal(bad.body.project.settings.from, null);
+});

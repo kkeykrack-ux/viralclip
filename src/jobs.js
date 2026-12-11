@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip } from './media.js';
-import { transcribe, selectMoments, NotConfiguredError, friendlyAiError, CLIP_MIN_SEC } from './ai.js';
+import { transcribe, selectMoments, NotConfiguredError, friendlyAiError } from './ai.js';
 import { PLANS, userPlan } from './plans.js';
 import { analyzeFraming, planFraming } from './framing.js';
+import { CLIP_LENGTHS, projectSettings } from './settings.js';
 import { newId } from './util.js';
 
 export function projectDir(cfg, userId, projectId) {
@@ -89,8 +90,13 @@ export class JobQueue {
     try {
       set('analyzing', 'Preparando video…');
       const info = await probe(p.video_path);
-      // Un momento por cada ~80 s de video (los clips duran de 1:00 a 1:35), hasta el máximo del plan.
-      const count = Math.min(plan.maxClipsPerProject, Math.max(3, Math.ceil(info.duration / 80)));
+      const st = projectSettings(p);
+      const lengths = CLIP_LENGTHS[st.length];
+      // Tramo del video elegido por el usuario ("Marco de tiempo"); por defecto, el video completo.
+      const from = st.from ?? 0, to = st.to ?? info.duration;
+      const inRange = (m) => m.start >= from - 1 && m.end <= to + 1;
+      // Un momento por cada duración media de clip en el tramo, hasta el máximo del plan.
+      const count = Math.min(plan.maxClipsPerProject, Math.max(3, Math.ceil((to - from) / ((lengths.min + lengths.max) / 2 + 2))));
       let moments = null, method = 'audio', transcript = null, note = null;
 
       if (info.hasAudio) {
@@ -117,7 +123,8 @@ export class JobQueue {
         if (transcript?.segments.length) {
           try {
             set('analyzing', 'La IA está eligiendo los mejores momentos…');
-            moments = await selectMoments(this.cfg, transcript, info.duration, count);
+            const part = { ...transcript, segments: transcript.segments.filter((s) => s.start >= from - 0.5 && s.end <= to + 0.5) };
+            moments = await selectMoments(this.cfg, part.segments.length ? part : transcript, info.duration, count, lengths);
             method = 'ai';
           } catch (e) {
             if (e instanceof NotConfiguredError) {
@@ -130,30 +137,35 @@ export class JobQueue {
         }
         if (!moments?.length) {
           set('analyzing', 'Analizando la intensidad del audio…');
-          moments = momentsFromAudio(await audioEnergy(p.video_path), info.duration, { count, clipLen: CLIP_MIN_SEC });
+          const win = 0.5;
+          const levels = (await audioEnergy(p.video_path, win)).map((db, i) => (i * win >= from && (i + 1) * win <= to ? db : -120));
+          moments = momentsFromAudio(levels, info.duration, { count, clipLen: lengths.min, win });
+          if (moments.some(inRange)) moments = moments.filter(inRange);
           method = 'audio';
         }
       } else {
         // Sin audio: tramos repartidos uniformemente (explicado al usuario como tal).
-        const len = Math.min(CLIP_MIN_SEC, info.duration);
-        moments = Array.from({ length: Math.min(count, Math.max(1, Math.floor(info.duration / len))) }, (_, i) => {
-          const start = +(i * (info.duration / Math.min(count, Math.max(1, Math.floor(info.duration / len))))).toFixed(2);
-          return { start, end: +Math.min(info.duration, start + len).toFixed(2), title: `Fragmento ${i + 1}`, score: null,
+        const span = to - from, len = Math.min(lengths.min, span);
+        const n = Math.min(count, Math.max(1, Math.floor(span / len)));
+        moments = Array.from({ length: n }, (_, i) => {
+          const start = +(from + i * (span / n)).toFixed(2);
+          return { start, end: +Math.min(to, start + len).toFixed(2), title: `Fragmento ${i + 1}`, score: null,
             reason: 'El video no tiene audio: fragmento elegido a intervalos regulares.' };
         });
         method = 'interval';
         note = 'El video no tiene audio, así que no hay detección de momentos ni subtítulos.';
       }
 
-      const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at, ai_meta, layout)
-                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?,?,'track')`);
+      const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at, ai_meta, layout, caption_style, caption_pos)
+                              VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?,?,?,?,?)`);
       db.transaction(() => {
         db.prepare("DELETE FROM clips WHERE project_id=? AND status='suggested' AND source!='manual'").run(projectId);
-        for (const m of moments) ins.run(newId(), projectId, p.user_id, m.title, m.reason, m.score, m.start, m.end, method, transcript?.words.length ? 1 : 0, Date.now(),
-          m.hook || m.category || m.breakdown ? JSON.stringify({ hook: m.hook, category: m.category, breakdown: m.breakdown }) : null);
+        for (const m of moments) ins.run(newId(), projectId, p.user_id, m.title, m.reason, m.score, m.start, m.end, method, st.subtitles && transcript?.words.length ? 1 : 0, Date.now(),
+          m.hook || m.category || m.breakdown ? JSON.stringify({ hook: m.hook, category: m.category, breakdown: m.breakdown }) : null,
+          st.layout, st.captionStyle, st.captionPos);
         db.prepare("UPDATE projects SET status='ready', status_detail=?, detection_method=? WHERE id=?").run(note, method, projectId);
       })();
-      if (this.cfg.autoRender) this.queueSuggested(projectId, plan);
+      if (this.cfg.autoRender && st.autoRender) this.queueSuggested(projectId, plan);
     } catch (e) {
       set('error', `No se pudo analizar el video: ${e.message}`.slice(0, 500));
     } finally {
