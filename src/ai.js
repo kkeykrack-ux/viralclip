@@ -147,7 +147,7 @@ Cómo es un buen clip:
 - Empieza directamente en el gancho: la frase que hace que alguien deje de deslizar. Nunca empieza con muletillas ni conectores ("y entonces", "bueno", "como decía") ni a mitad de una idea.
 - Tiene una idea completa y termina en el remate, la reacción o la conclusión; no se corta a mitad de la explicación ni antes de la risa.
 - Se entiende sin haber visto el resto del video.
-- Dura entre 60 y 95 segundos (de 1:00 a 1:35). Si el momento en sí es más corto, incluye el contexto justo antes y la reacción o explicación justo después para llegar al minuto, siempre empezando en una frase que enganche.
+- Dura lo que se pide en el mensaje (por defecto entre 60 y 95 segundos, de 1:00 a 1:35). Si el momento en sí es más corto, incluye el contexto justo antes y la reacción o explicación justo después para llegar a la duración mínima, siempre empezando en una frase que enganche.
 
 Evita: presentaciones y saludos, despedidas, peticiones de suscripción, patrocinios y anuncios, y momentos que solo tienen sentido viendo la imagen.
 
@@ -220,15 +220,15 @@ async function llmJson(cfg, { system, user, schema, effort, maxTokens }) {
   try { return JSON.parse(text); } catch { throw new Error('La IA devolvió una respuesta no válida.'); }
 }
 
-export async function selectMoments(cfg, transcript, duration, count) {
+export async function selectMoments(cfg, transcript, duration, count, lengths = { min: CLIP_MIN_SEC, max: CLIP_MAX_SEC }) {
   if (!llm(cfg)) throw new NotConfiguredError('Detección con IA no configurada (falta ANTHROPIC_API_KEY o GROQ_API_KEY).');
   if (!transcript.segments.length) throw new Error('La transcripción está vacía: el video no tiene voz reconocible.');
   const lines = transcript.segments.map((s) => `[${s.start.toFixed(1)}-${s.end.toFixed(1)}] ${s.text}`).join('\n');
   const data = await llmJson(cfg, {
     system: SYSTEM, schema: MOMENTS_SCHEMA, effort: 'medium', maxTokens: 16000,
-    user: `Duración total: ${duration.toFixed(1)} s. Encuentra hasta ${count} clips (los que de verdad valgan la pena), repartidos por todo el video.\n\n<transcripcion>\n${lines}\n</transcripcion>`,
+    user: `Duración total: ${duration.toFixed(1)} s. Encuentra hasta ${count} clips (los que de verdad valgan la pena), repartidos por todo el video. Cada clip debe durar entre ${lengths.min} y ${lengths.max} segundos.\n\n<transcripcion>\n${lines}\n</transcripcion>`,
   });
-  return sanitizeMoments(data.clips, transcript.segments, duration, count);
+  return sanitizeMoments(data.clips, transcript.segments, duration, count, lengths);
 }
 
 // ---------- Texto para publicar (título, descripción y hashtags) ----------

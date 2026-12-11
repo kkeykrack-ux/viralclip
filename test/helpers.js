@@ -57,8 +57,9 @@ export function client(base) {
   return {
     get: (u, h) => req('GET', u, undefined, h), post: (u, b, h) => req('POST', u, b, h),
     patch: (u, b) => req('PATCH', u, b), put: (u, b) => req('PUT', u, b), del: (u, b) => req('DELETE', u, b),
-    async upload(file, name = 'video.mp4') {
+    async upload(file, name = 'video.mp4', fields = {}) {
       const fd = new FormData();
+      for (const [k, v] of Object.entries(fields)) fd.append(k, String(v));
       fd.append('video', new Blob([fs.readFileSync(file)], { type: 'video/mp4' }), name);
       return req('POST', '/api/projects', fd);
     },

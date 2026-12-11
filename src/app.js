@@ -18,6 +18,7 @@ import { writeZip } from './zip.js';
 import { freeDiskMB } from './backup.js';
 import { run } from './media.js';
 import { writePostCopy, NotConfiguredError, friendlyAiError } from './ai.js';
+import { LAYOUTS, CLIP_LENGTHS, parseSettings, projectSettings } from './settings.js';
 import crypto from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,7 +27,6 @@ const PUBLIC = path.join(here, '..', 'public');
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new HttpError(status, msg); };
 
-const LAYOUTS = ['track', 'fit', 'blur', 'crop'];
 
 export function createApp({ cfg, db, queue, paypal, mailer = null, log = console }) {
   setOwnerEmails(cfg.adminEmails);
@@ -79,6 +79,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
       plans: { free: PLANS.free, pro: PLANS.pro }, billing: BILLING,
       mail: Boolean(mailer), legal: cfg.legal,
       captionStyles: Object.fromEntries(Object.entries(CAPTION_STYLES).map(([k, v]) => [k, v.label])),
+      clipLengths: Object.fromEntries(Object.entries(CLIP_LENGTHS).map(([k, v]) => [k, v.label])),
     });
   });
 
@@ -234,7 +235,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     id: p.id, title: p.title, originalName: p.original_name, duration: p.duration, width: p.width, height: p.height,
     sizeBytes: p.size_bytes, status: p.status, statusDetail: p.status_detail, detectionMethod: p.detection_method,
     hasTranscript: Boolean(p.transcript_json && JSON.parse(p.transcript_json).words?.length), language: p.language,
-    createdAt: p.created_at, thumb: p.thumb_path ? `/api/projects/${p.id}/thumb` : null,
+    createdAt: p.created_at, thumb: p.thumb_path ? `/api/projects/${p.id}/thumb` : null, settings: projectSettings(p),
   });
   const clipOut = (c) => ({
     id: c.id, projectId: c.project_id, title: c.title, reason: c.reason, score: c.score, start: c.start_sec, end: c.end_sec,
@@ -270,7 +271,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
         destination: path.join(cfg.storageDir, 'tmp'),
         filename: (_r, _f, cb) => cb(null, `${newId()}.upload`),
       }),
-      limits: { fileSize: plan.maxUploadBytes, files: 1, fields: 5 },
+      limits: { fileSize: plan.maxUploadBytes, files: 1, fields: 20 },
     }).single('video')(req, res, (err) => {
       if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: `El archivo supera el máximo de ${Math.round(plan.maxUploadBytes / 1048576)} MB de tu plan.` });
       if (err) return next(err);
@@ -299,10 +300,10 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     }
     const title = String(req.body?.title || req.file.originalname.replace(/\.[^.]+$/, '')).trim().slice(0, 120) || 'Proyecto';
     db.transaction(() => {
-      db.prepare(`INSERT INTO projects (id, user_id, title, original_name, video_path, thumb_path, duration, width, height, size_bytes, status, status_detail, created_at)
-                  VALUES (?,?,?,?,?,?,?,?,?,?, 'queued', 'En cola para análisis…', ?)`)
+      db.prepare(`INSERT INTO projects (id, user_id, title, original_name, video_path, thumb_path, duration, width, height, size_bytes, status, status_detail, created_at, settings)
+                  VALUES (?,?,?,?,?,?,?,?,?,?, 'queued', 'En cola para análisis…', ?, ?)`)
         .run(id, req.user.id, title, req.file.originalname.slice(0, 200), ing.dest, ing.thumb, ing.info.duration,
-          ing.info.width, ing.info.height, req.file.size, Date.now());
+          ing.info.width, ing.info.height, req.file.size, Date.now(), JSON.stringify(parseSettings(req.body || {}, ing.info.duration)));
       db.prepare(`INSERT INTO usage (user_id, month_start, videos) VALUES (?,?,1)
                   ON CONFLICT(user_id, month_start) DO UPDATE SET videos = videos + 1`).run(req.user.id, monthStart());
     })();
