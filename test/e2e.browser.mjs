@@ -86,7 +86,9 @@ try {
   await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/2b-ajustes.png`, fullPage: true });
   await page.click('#getclips');
   await page.waitForURL(/#\/proyecto\//, { timeout: 60e3 });
-  await page.waitForSelector('#player', { timeout: 120e3 });
+  await page.waitForSelector('#gallery .gclip', { timeout: 120e3 });
+  await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/3a-galeria.png`, fullPage: true });
+  await page.click('#vmode [data-v=list]');
   await page.waitForSelector('.clip');
   await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/3-proyecto-momentos.png`, fullPage: true });
 
@@ -177,6 +179,8 @@ try {
   await mp.waitForSelector('.proj');
   await mp.waitForTimeout(500); await mp.screenshot({ path: `${shots}/7-movil-panel.png` });
   await mp.click('.proj');
+  await mp.waitForSelector('#gallery .gclip');
+  await mp.click('#vmode [data-v=list]');
   await mp.waitForSelector('.clip');
   await mp.waitForTimeout(500); await mp.screenshot({ path: `${shots}/8-movil-proyecto.png`, fullPage: true });
   const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

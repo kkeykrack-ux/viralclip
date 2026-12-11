@@ -361,10 +361,16 @@ async function viewDashboard() {
     <button class="btn ghost" id="resend">Reenviar correo</button></div>`}
   <section class="starter">
     <h2>¿Qué video convertimos hoy, ${esc(user.name.split(' ')[0])}?</h2>
+    <form class="linkbar${state.config.youtube ? '' : ' off'}" id="ytform" novalidate>
+      <span class="ico">▶</span><input id="yturl" type="url" inputmode="url" placeholder="Pega un enlace de YouTube" aria-label="Enlace de YouTube" ${state.config.youtube && user.emailVerified ? '' : 'disabled'}>
+      <button class="btn primary" ${state.config.youtube && user.emailVerified ? '' : 'disabled'}>Obtener clips</button></form>
+    ${state.config.youtube ? '' : '<p class="small muted" style="margin:6px 0 0">Para usar enlaces de YouTube hay que instalar <b>yt-dlp</b> en el servidor (ver README).</p>'}
+    <p class="small muted" id="yterr" role="alert" style="margin:6px 0 0"></p>
+    <div class="or"><span>o sube un archivo</span></div>
     <div class="drop2${user.emailVerified ? '' : ' locked'}" id="drop" role="button" tabindex="0" aria-label="Subir video">
       <span class="ico">▲</span>
       <div class="txt"><b>Arrastra tu video aquí</b><span class="muted small">MP4, MOV, WEBM… hasta ${fmtMB(L.maxUploadBytes)} y ${L.maxDurationSec / 60} min</span></div>
-      <span class="btn primary">Obtener clips</span>
+      <span class="btn">Elegir archivo</span>
       <input id="file" type="file" accept="video/*" hidden>
     </div>
     <div class="presets"><span class="small muted">Empieza con una plantilla:</span>
@@ -395,6 +401,20 @@ async function viewDashboard() {
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (!user.emailVerified) return pick(); startNew(e.dataTransfer.files[0]); };
   input.onchange = () => startNew(input.files[0], preset);
   view.querySelectorAll('[data-preset]').forEach((b) => { b.onclick = () => pick(PRESETS[b.dataset.preset][2]); });
+  $('#ytform').onsubmit = async (e) => {
+    e.preventDefault();
+    const url = $('#yturl').value.trim(), btn = e.target.querySelector('button');
+    if (!url) return $('#yturl').focus();
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Abriendo…'; $('#yterr').textContent = '';
+    try {
+      const { video } = await api('POST', '/api/youtube/info', { url });
+      state.newFile = { yt: video, url };
+      location.hash = '#/nuevo';
+    } catch (err) {
+      $('#yterr').innerHTML = `<span class="upload-err">${esc(err.message)}</span>`;
+      btn.disabled = false; btn.textContent = 'Obtener clips';
+    }
+  };
 
   if (projects.some((p) => p.status === 'queued' || p.status === 'analyzing')) schedule(viewDashboard, 3000);
 }
@@ -419,16 +439,16 @@ async function viewNew() {
   if (!state.newFile) return (location.hash = '#/panel');
   const { user } = await api('GET', '/api/me');
   state.user = user;
-  const L = user.limits, { file, preset } = state.newFile;
+  const L = user.limits, { file, preset, yt } = state.newFile;
   const lengths = state.config.clipLengths || { auto: '1:00 – 1:35 (recomendado)' };
   const styles = state.config.captionStyles || {};
   const set = { length: 'auto', layout: 'track', subtitles: true, captionStyle: 'karaoke', captionPos: 'bottom', autoRender: true, ...(preset || {}) };
-  const url = URL.createObjectURL(file);
-  let duration = 0;
+  const url = file ? URL.createObjectURL(file) : null;
+  let duration = yt ? yt.duration : 0;
 
   view.innerHTML = `
   <div class="cfg-head"><a class="back" href="#/panel" aria-label="Volver">←</a>
-    <div><h2>${esc(file.name.replace(/\.[^.]+$/, ''))}</h2><span class="muted small" id="vinfo">${fmtMB(file.size)} · leyendo video…</span></div></div>
+    <div><h2>${esc(yt ? yt.title : file.name.replace(/\.[^.]+$/, ''))}</h2><span class="muted small" id="vinfo">${yt ? `YouTube${yt.channel ? ` · ${esc(yt.channel)}` : ''} · ${fmtDur(yt.duration)}` : `${fmtMB(file.size)} · leyendo video…`}</span></div></div>
   <div class="cfg">
     <div class="cfg-main">
       <section class="card sec"><h3>Modelo de IA</h3>
@@ -449,7 +469,8 @@ async function viewNew() {
         <label class="switch"><input type="checkbox" id="auto"><span></span></label></div></section>
     </div>
     <aside class="cfg-side">
-      <div class="pv" id="pv"><video class="bg" muted loop playsinline></video><div class="fgwrap"><video class="fg" muted loop playsinline></video></div>
+      <div class="pv" id="pv">${yt ? `<img class="bg" src="${esc(yt.thumbnail)}" alt=""><div class="fgwrap"><img class="fg" src="${esc(yt.thumbnail)}" alt=""></div>`
+        : '<video class="bg" muted loop playsinline></video><div class="fgwrap"><video class="fg" muted loop playsinline></video></div>'}
         <p class="pv-cap"></p><span class="lbl">Vista previa</span></div>
       <ul class="sum" id="sum"></ul>
       <p class="err" id="verr"></p>
@@ -459,11 +480,11 @@ async function viewNew() {
     </aside>
   </div>`;
 
-  const vids = view.querySelectorAll('#pv video');
-  vids.forEach((v) => { v.src = url; });
   const fg = view.querySelector('#pv .fg'), bg = view.querySelector('#pv .bg');
-  const sync = () => { if (Math.abs(bg.currentTime - fg.currentTime) > 0.3) bg.currentTime = fg.currentTime; };
-  fg.addEventListener('timeupdate', sync);
+  if (url) {
+    view.querySelectorAll('#pv video').forEach((v) => { v.src = url; });
+    fg.addEventListener('timeupdate', () => { if (Math.abs(bg.currentTime - fg.currentTime) > 0.3) bg.currentTime = fg.currentTime; });
+  }
   const err = (m) => { $('#verr').textContent = m; $('#getclips').disabled = Boolean(m); };
 
   const paint = () => {
@@ -473,7 +494,7 @@ async function viewNew() {
     $('#subs').checked = set.subtitles; $('#auto').checked = set.autoRender;
     $('#subopts').classList.toggle('off', !set.subtitles);
     const pv = $('#pv');
-    pv.className = `pv l-${set.layout}${fg.videoHeight > fg.videoWidth ? ' portrait' : ''}`;
+    pv.className = `pv l-${set.layout}${(fg.videoHeight || fg.naturalHeight) > (fg.videoWidth || fg.naturalWidth) ? ' portrait' : ''}`;
     const cap = pv.querySelector('.pv-cap');
     cap.className = `pv-cap capx s-${set.captionStyle} p-${set.captionPos}`;
     cap.hidden = !set.subtitles;
@@ -495,8 +516,9 @@ async function viewNew() {
   $('#auto').onchange = (e) => { set.autoRender = e.target.checked; paint(); };
   ['#from', '#to'].forEach((id) => { $(id).oninput = paint; });
 
-  if (file.size > L.maxUploadBytes) err(`El archivo pesa ${fmtMB(file.size)}; tu plan permite hasta ${fmtMB(L.maxUploadBytes)}.`);
+  if (file && file.size > L.maxUploadBytes) err(`El archivo pesa ${fmtMB(file.size)}; tu plan permite hasta ${fmtMB(L.maxUploadBytes)}.`);
   if (!user.emailVerified) err('Confirma tu correo (te enviamos un enlace) para poder subir videos.');
+  if (yt) { $('#to').value = fmtTime(duration).replace(/\.\d$/, ''); }
   fg.onloadedmetadata = () => {
     duration = fg.duration || 0;
     $('#vinfo').textContent = `${fmtMB(file.size)} · ${fmtDur(duration)} · ${fg.videoWidth}×${fg.videoHeight}`;
@@ -505,14 +527,15 @@ async function viewNew() {
     fg.play().catch(() => {}); bg.play().catch(() => {});
     paint();
   };
-  fg.onerror = () => { $('#vinfo').textContent = `${fmtMB(file.size)} · sin vista previa en este navegador`; };
+  if (file) fg.onerror = () => { $('#vinfo').textContent = `${fmtMB(file.size)} · sin vista previa en este navegador`; };
   paint();
 
   $('#getclips').onclick = () => {
     const from = parseTime($('#from').value), to = parseTime($('#to').value);
     if (Number.isNaN(from) || Number.isNaN(to)) return err('Escribe el tramo como minutos:segundos, por ejemplo 1:30.');
     if (duration && to - from < 10) return err('El tramo debe durar al menos 10 segundos.');
-    uploadFile(file, { ...set, from: from || '', to: duration && to < duration - 1.5 ? to : '' });
+    const settings = { ...set, from: from || '', to: duration && to < duration - 1.5 ? to : '' };
+    if (yt) createFromLink(state.newFile.url, settings); else uploadFile(file, settings);
   };
 }
 
@@ -523,6 +546,21 @@ function projCard(p) {
     <div class="bd"><span class="t">${esc(p.title)}</span>
     <span class="small muted">${fmtDur(p.duration)} · ${p.clipCount} momentos · ${p.doneCount} clips listos</span>
     <span class="small muted">${fmtDate(p.createdAt)}${p.expiresAt ? ` · se elimina el ${fmtDate(p.expiresAt)}` : ''}</span></div></a>`;
+}
+
+async function createFromLink(url, settings) {
+  const btn = $('#getclips');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Creando proyecto…';
+  try {
+    const { project } = await api('POST', '/api/projects/link', { url, ...settings });
+    state.newFile = null;
+    if (state.user.usage) state.user.usage.videos++;
+    location.hash = `#/proyecto/${project.id}`;
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Obtener clips';
+    $('#verr').textContent = e.message; toast(e.message, true);
+    if (e.code === 'quota') location.hash = '#/planes';
+  }
 }
 
 function uploadFile(file, settings) {
@@ -574,10 +612,78 @@ function uploadErrorText(status) {
 const SOURCE = { ai: 'Elegido por IA', audio: 'Análisis de audio', manual: 'Manual', interval: 'Intervalo' };
 let segmentStop = null;
 
+// ---------- Galería de clips (vista principal del proyecto) ----------
+const galSig = (c) => `${clipSig(c)}|${c.title}|${c.score}`;
+const clipLen = (c) => { const d = Math.round(c.end - c.start); return `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}`; };
+function galleryCard(c, p, rank) {
+  const done = c.status === 'done', busy = c.status === 'queued' || c.status === 'rendering';
+  const pct = (c.statusDetail || '').match(/(\d+)%/);
+  const media = done
+    ? `<video src="${esc(c.file)}" preload="metadata" muted loop playsinline></video>`
+    : `<video src="/api/projects/${esc(p.id)}/video#t=${c.start.toFixed(1)}" data-start="${c.start}" data-end="${c.end}" preload="none" muted playsinline${p.thumb ? ` poster="${esc(p.thumb)}"` : ''}></video>`;
+  const state = busy ? `<div class="gstate"><span class="spin"></span>${c.status === 'queued' ? 'En cola' : `Generando${pct ? ` ${pct[1]}%` : '…'}`}</div>`
+    : c.status === 'error' ? '<div class="gstate err">Error al generar</div>'
+    : !done ? '<div class="gstate idle">Vista previa · sin generar</div>' : '';
+  return `<div class="gclip${done ? ' done' : ''}" data-id="${esc(c.id)}" data-sig="${esc(galSig(c))}">
+    <div class="gvid">${media}${state}
+      ${c.score ? `<span class="score">${c.score}</span>` : ''}${rank === 0 && c.score ? '<span class="best">★ Más potencial</span>' : ''}
+      <span class="dur">${clipLen(c)}</span></div>
+    <b class="gt">${esc(c.title)}</b>
+    <div class="gmeta">${c.ai?.category ? `<span class="chip">${esc(c.ai.category)}</span>` : ''}<span class="small muted">${fmtTime(c.start).replace(/\.\d$/, '')}</span></div>
+    <div class="gact">
+      ${done ? `<a class="ibtn" href="${esc(c.file)}?download=1" title="Descargar MP4">⬇ Descargar</a>`
+        : busy ? '' : `<button class="ibtn primary" data-g="render">▶ Generar</button>`}
+      <button class="ibtn" data-g="edit" title="Editar inicio, fin, subtítulos y formato">✂ Editar</button></div></div>`;
+}
+const byPotential = (clips) => [...clips].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.start - b.start);
+
+function bindGallery(p) {
+  const g = $('#gallery');
+  if (!g || g.dataset.bound) return;
+  g.dataset.bound = '1';
+  // Al pasar el ratón (o tocar) se reproduce el clip; las vistas previas sin generar reproducen su tramo del video original.
+  const play = (v) => {
+    if (!v) return;
+    if (v.dataset.start && (v.currentTime < Number(v.dataset.start) || v.currentTime >= Number(v.dataset.end))) v.currentTime = Number(v.dataset.start);
+    v.play().catch(() => {});
+  };
+  g.addEventListener('mouseover', (e) => { const card = e.target.closest('.gclip'); if (card) play(card.querySelector('video')); });
+  g.addEventListener('mouseout', (e) => { const card = e.target.closest('.gclip'); if (card && !card.contains(e.relatedTarget)) card.querySelector('video')?.pause(); });
+  g.addEventListener('timeupdate', (e) => { const v = e.target; if (v.dataset?.end && v.currentTime >= Number(v.dataset.end)) v.currentTime = Number(v.dataset.start); }, true);
+  g.addEventListener('click', async (e) => {
+    const card = e.target.closest('.gclip');
+    if (!card) return;
+    const act = e.target.closest('[data-g]')?.dataset.g;
+    if (act === 'edit') {
+      setProjView('list');
+      const el = document.querySelector(`#cliplist .clip[data-id="${CSS.escape(card.dataset.id)}"]`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1600);
+    } else if (act === 'render') {
+      e.target.disabled = true;
+      try { await api('POST', `/api/clips/${card.dataset.id}/render`, {}); viewProject(p.id); } catch (err) {
+        toast(err.message, true); e.target.disabled = false;
+        if (err.status === 402 && state.user?.plan === 'free') location.hash = '#/planes';
+      }
+    } else if (e.target.closest('.gvid')) {
+      const v = card.querySelector('video');
+      if (v.paused) play(v); else v.pause();
+    }
+  });
+}
+function setProjView(mode) {
+  state.projView = mode;
+  try { localStorage.setItem('vc.projView', mode); } catch { /* sin almacenamiento */ }
+  $('#gallery')?.toggleAttribute('hidden', mode !== 'grid');
+  $('#workspace')?.toggleAttribute('hidden', mode !== 'list');
+  document.querySelectorAll('#vmode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === mode)));
+}
+
 function processingCard(p) {
   const d = (p.statusDetail || '').toLowerCase();
-  const stage = p.status === 'queued' ? 1 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : 1;
-  const steps = ['Video subido', 'Preparando el video', 'Transcribiendo el audio', 'Eligiendo los mejores momentos'];
+  const yt = Boolean(p.sourceUrl);
+  const stage = /descargando/.test(d) ? 0 : p.status === 'queued' && !yt ? 1 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : yt && p.status === 'queued' ? 0 : 1;
+  const steps = [yt ? `Descargando de YouTube${(d.match(/(\d+)%/) || [])[1] ? ` (${d.match(/(\d+)%/)[1]}%)` : ''}` : 'Video subido', 'Preparando el video', 'Transcribiendo el audio', 'Eligiendo los mejores momentos'];
   const s = p.settings || {};
   const lengths = state.config.clipLengths || {}, styles = state.config.captionStyles || {};
   const tramo = s.from || s.to ? `${fmtTime(s.from || 0).replace(/\.\d$/, '')} – ${fmtTime(s.to || p.duration).replace(/\.\d$/, '')}` : 'Video completo';
@@ -606,7 +712,8 @@ async function viewProject(id) {
 
   const head = `<div class="proj-head">
     <div><a class="small muted" href="#/proyectos">← Mis proyectos</a><h2 style="margin-top:6px">${esc(p.title)}</h2>
-      <p class="muted small" style="margin:0">${fmtDur(p.duration)} · ${p.width}×${p.height} · ${fmtMB(p.sizeBytes)} · ${fmtDate(p.createdAt)}</p>
+      <p class="muted small" style="margin:0">${[fmtDur(p.duration), p.width ? `${p.width}×${p.height}` : '', p.sizeBytes ? fmtMB(p.sizeBytes) : '',
+        p.sourceUrl ? `<a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener">YouTube</a>` : '', fmtDate(p.createdAt)].filter(Boolean).join(' · ')}</p>
       ${p.expiresAt ? `<p class="small" style="margin:4px 0 0;color:var(--warn)">Plan Gratis: este proyecto se eliminará el ${fmtDate(p.expiresAt)}. Descarga tus clips o <a href="#/planes">pásate a Pro</a> para conservarlo.</p>` : ''}</div>
     <div class="actions"><button class="btn sm" id="renp">Renombrar</button><button class="btn danger sm" id="delp" ${busy ? 'disabled' : ''}>Eliminar proyecto</button></div></div>`;
 
@@ -624,7 +731,19 @@ async function viewProject(id) {
   const best = clips.filter((c) => c.ai && c.score).sort((a, b) => b.score - a.score)[0];
   p.bestClipId = clips.filter((c) => c.ai).length > 1 ? best?.id : null;
   const clipsHtml = clips.length ? clips.map((c) => clipCard(c, p)).join('') : '<div class="card empty">No hay momentos todavía. Crea uno manual desde el reproductor.</div>';
+  const sorted = byPotential(clips);
   if (keepPlayer) {
+    // Galería: solo cambia las tarjetas cuyo estado cambió (no corta la reproducción).
+    const gal = $('#gallery');
+    sorted.forEach((c, i) => {
+      const el = gal.querySelector(`.gclip[data-id="${CSS.escape(c.id)}"]`);
+      if (el && el.dataset.sig === galSig(c)) return;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = galleryCard(c, p, i);
+      if (el) el.replaceWith(tmp.firstElementChild); else gal.append(tmp.firstElementChild);
+    });
+    gal.querySelectorAll('.gclip').forEach((el) => { if (!clips.some((c) => c.id === el.dataset.id)) el.remove(); });
+    $('#gcount').textContent = `${clips.length} clips · ordenados por potencial`;
     // Solo reemplaza las tarjetas cuyo estado cambió: no interrumpe la reproducción ni lo que el usuario esté editando.
     const list = $('#cliplist');
     const sig = clipSig;
@@ -640,14 +759,17 @@ async function viewProject(id) {
   } else {
     view.innerHTML = head + `
     ${p.statusDetail || canRetryAI(p) ? `<div class="notice info retry">${p.statusDetail ? `<span>${esc(p.statusDetail)}</span>` : '<span>Estos momentos se eligieron por análisis de audio.</span>'}${canRetryAI(p) ? '<button class="btn sm" id="reai">✦ Reintentar con IA</button>' : ''}</div>` : ''}
-    <div class="workspace">
+    <div class="viewbar"><div class="seg" id="vmode"><button data-v="grid">▦ Galería</button><button data-v="list">✂ Editar</button></div>
+      <span class="small muted" id="gcount">${clips.length} clips · ordenados por potencial</span><span style="flex:1"></span><span id="zipbox"></span></div>
+    <div class="gallery" id="gallery">${clips.length ? sorted.map((c, i) => galleryCard(c, p, i)).join('') : '<div class="card empty">No hay momentos todavía.</div>'}</div>
+    <div class="workspace" id="workspace">
       <div class="player card">
         <video id="player" data-id="${esc(p.id)}" src="/api/projects/${esc(p.id)}/video" controls preload="metadata" playsinline></video>
         <div class="row"><span class="small muted" id="pos">0:00.0</span><span style="flex:1"></span>
           <button class="btn sm" id="newclip">+ Nuevo clip desde aquí (1 min)</button></div>
         <p class="small muted" style="margin:10px 0 0">Momentos detectados por: <b>${esc(SOURCE[p.detectionMethod] || '—')}</b>${p.hasTranscript ? ` · Transcripción disponible${p.language ? ` (${esc(p.language)})` : ''}` : ''}</p>
       </div>
-      <div><div class="list-head"><h3>Momentos (${clips.length})</h3><span id="zipbox"></span></div><div class="clips" id="cliplist">${clipsHtml}</div></div>
+      <div><div class="list-head"><h3>Momentos (${clips.length})</h3></div><div class="clips" id="cliplist">${clipsHtml}</div></div>
     </div>`;
     const v = $('#player');
     v.ontimeupdate = () => {
@@ -661,6 +783,9 @@ async function viewProject(id) {
       try { await api('POST', `/api/projects/${p.id}/clips`, { start, end, title: `Clip manual (${fmtTime(start)})` }); toast('Clip creado.'); viewProject(id); } catch (e) { toast(e.message, true); }
     };
     $('#cliplist').addEventListener('click', (e) => onClipAction(e, p));
+    $('#vmode').onclick = (e) => { const b = e.target.closest('button'); if (b) setProjView(b.dataset.v); };
+    setProjView(state.projView || (() => { try { return localStorage.getItem('vc.projView'); } catch { return null; } })() || 'grid');
+    bindGallery(p);
     bindDeleteProject(p);
     bindRetryAI(p);
   }

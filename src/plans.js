@@ -8,7 +8,7 @@ export const PLANS = {
   pro: {
     key: 'pro', name: 'Pro',
     videosPerMonth: 60, maxDurationSec: 120 * 60, maxUploadBytes: 4 * 1024 * 1024 * 1024,
-    maxClipsPerProject: 20, resolution: 1080, watermark: false, retentionDays: null, aiCopyPerDay: 100,
+    maxClipsPerProject: 40, resolution: 1080, watermark: false, retentionDays: null, aiCopyPerDay: 100,
   },
 };
 

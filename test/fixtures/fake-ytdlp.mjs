@@ -1,0 +1,14 @@
+// yt-dlp simulado para pruebas (sin red): responde como el real a lo que usa VIRALCLIP.
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+const url = args[args.length - 1];
+if (args.includes('--version')) { console.log('2026.12.06'); process.exit(0); }
+if (/v=privado/.test(url)) { console.error('ERROR: [youtube] privado: Private video. Sign in if you\'ve been granted access'); process.exit(1); }
+const long = /v=largo/.test(url);
+if (args.includes('--dump-single-json')) {
+  console.log(JSON.stringify({ title: long ? 'Charla eterna' : 'Entrevista en YouTube', duration: long ? 7200 : 90, channel: 'Canal de prueba', live_status: 'not_live' }));
+  process.exit(0);
+}
+const out = args[args.indexOf('-o') + 1].replace('%(ext)s', 'mp4');
+for (const p of [10, 55.5, 100]) console.log(`[download] ${p}% of 10.00MiB at 1.00MiB/s ETA 00:01`);
+fs.copyFileSync(process.env.FAKE_YT_SOURCE, out);

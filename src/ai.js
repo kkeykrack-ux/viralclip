@@ -191,7 +191,7 @@ async function llmJson(cfg, { system, user, schema, effort, maxTokens }) {
     const body = {
       model: prov.model,
       temperature: 0.4,
-      max_tokens: Math.min(maxTokens, 8000),
+      max_tokens: Math.min(maxTokens, 16000),
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: `${system}\n\nResponde SOLO con un objeto JSON válido que cumpla este JSON Schema, sin texto adicional:\n${JSON.stringify(schema)}` },

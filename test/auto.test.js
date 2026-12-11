@@ -19,7 +19,7 @@ test('la dueña tiene Pro sin pagar y sus clientes siguen en Gratis', async () =
   await owner.register('duena@example.com');
   const me = (await owner.get('/api/me')).body.user;
   assert.equal(me.limits.key, 'pro');
-  assert.equal(me.limits.maxClipsPerProject, 20);
+  assert.equal(me.limits.maxClipsPerProject, 40);
   const cliente = client(ctx.base);
   await cliente.register('cliente@example.com');
   assert.equal((await cliente.get('/api/me')).body.user.limits.key, 'free');

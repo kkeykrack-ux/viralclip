@@ -119,6 +119,8 @@ const COLUMNS = [
   ['clips', 'ai_meta', 'TEXT'],
   // Ajustes elegidos antes de procesar (duración, tramo, subtítulos, encuadre…), en JSON.
   ['projects', 'settings', 'TEXT'],
+  // Enlace de YouTube de donde vino el video (si no se subió un archivo).
+  ['projects', 'source_url', 'TEXT'],
 ];
 function migrate(db) {
   for (const [table, col, type, after] of COLUMNS) {
