@@ -1,3 +1,8 @@
+@font-face { font-family: "Montserrat Black"; src: url(/fonts/Montserrat-Black.ttf); font-display: swap; }
+@font-face { font-family: "Montserrat ExtraBold"; src: url(/fonts/Montserrat-ExtraBold.ttf); font-display: swap; }
+@font-face { font-family: Anton; src: url(/fonts/Anton-Regular.ttf); font-display: swap; }
+@font-face { font-family: "Bebas Neue"; src: url(/fonts/BebasNeue-Regular.ttf); font-display: swap; }
+@font-face { font-family: Caveat; src: url(/fonts/Caveat-Bold.ttf); font-weight: 700; font-display: swap; }
 :root {
   --bg: #0b0c10;
   --panel: #13151c;
@@ -396,12 +401,20 @@ textarea { resize: vertical; font: inherit; line-height: 1.45; }
 .stile, .ltile { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; border: 2px solid var(--line); background: #0f1117; color: var(--ink); cursor: pointer; text-align: left; font: 500 14px Inter, sans-serif; }
 .stile[aria-pressed="true"], .ltile[aria-pressed="true"] { border-color: var(--brand); background: rgba(255, 45, 85, .07); }
 .stile .capx { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 0 .3em; min-height: 64px; padding: 6px; border-radius: 10px; background: linear-gradient(160deg, #2b3a5a, #141a2c); text-align: center; }
-.capx { font: 800 13px/1.2 "Space Grotesk", sans-serif; color: #fff; text-shadow: 0 2px 0 #000, 0 0 8px rgba(0,0,0,.7); }
+.capx { font: 900 13px/1.2 "Montserrat Black", sans-serif; color: #fff; text-transform: uppercase; text-shadow: 0 0 1px #000, 0 0 1px #000, 0 2px 0 #000, 0 3px 6px rgba(0,0,0,.6); -webkit-text-stroke: .5px #000; }
 .capx.s-karaoke .on { color: #ffe63d; }
-.capx.s-resalte .on { color: #ff2d55; }
-.capx.s-clasico { font: 600 13px/1.25 Inter, sans-serif; }
-.capx.s-caja { font: 600 13px/1.25 Inter, sans-serif; text-shadow: none; }
-.capx.s-caja { gap: 0; }
+.capx.s-verde { font-size: 15px; }
+.capx.s-verde .on { color: #3dff6b; }
+.capx.s-resalte, .capx.s-morado { font-family: "Montserrat ExtraBold", sans-serif; font-weight: 800; }
+.capx.s-resalte .on, .capx.s-morado .on { background: #ff2d55; border-radius: .3em; padding: 0 .2em; text-shadow: none; -webkit-text-stroke: 0; }
+.capx.s-morado .on { background: #8f40f0; }
+.capx.s-palabra { font: 400 24px/1 Anton, sans-serif; }
+.capx.s-titular { font: 400 19px/1 "Bebas Neue", sans-serif; }
+.capx.s-titular .on { color: #ffe63d; }
+.capx.s-manuscrito { font: 700 18px/1.1 Caveat, cursive; text-transform: none; }
+.capx.s-manuscrito .on { color: #ffe63d; }
+.capx.s-clasico, .capx.s-caja { font: 800 12px/1.25 "Montserrat ExtraBold", sans-serif; text-transform: none; }
+.capx.s-caja { gap: 0; text-shadow: none; -webkit-text-stroke: 0; }
 .capx.s-caja span { background: rgba(0,0,0,.85); padding: 1px 3px; }
 .layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .ltile b em { font-style: normal; font-size: 11px; color: #10140a; background: var(--lime); padding: 1px 6px; border-radius: 99px; margin-left: 4px; vertical-align: 2px; }

@@ -143,7 +143,7 @@ try {
   await page.locator('.clip').first().locator('.status .spin').waitFor({ timeout: 30e3 });
   await page.locator('.clip').first().locator('.chip.ok').waitFor({ timeout: 180e3 });
   const sub = await page.locator('.clip').first().textContent();
-  if (!sub.includes('con subtítulos (Resalte rosa)')) errors.push('El clip no se generó con el estilo de subtítulos elegido');
+  if (!sub.includes('con subtítulos (Marcador rosa)')) errors.push('El clip no se generó con el estilo de subtítulos elegido');
 
   // Segundo clip y descarga de todos en ZIP
   await page.locator('.clip').nth(1).locator('[data-a=render]').click();

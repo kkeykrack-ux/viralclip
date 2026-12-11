@@ -1,6 +1,8 @@
 // Procesamiento de video real con ffmpeg/ffprobe.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { TRACK_ASPECT, trackExpr, fitEnable } from './framing.js';
 
 export function run(cmd, args, { timeoutMs = 6 * 3600e3, onStdout } = {}) {
@@ -159,57 +161,93 @@ export function replaceLines(words, clipStart, clipEnd, texts) {
   return words.filter((w) => !removed.has(w)).concat(added).sort((a, b) => a.start - b.start);
 }
 
-// Estilos de subtítulos disponibles. Colores ASS en formato &HAABBGGRR.
+// Estilos de subtítulos. Fuentes libres (OFL) incluidas en public/fonts, así se ven igual en cualquier equipo.
+// Colores ASS en formato &HAABBGGRR. size: alto de letra relativo al alto del video.
+//  - mode 'color': la palabra que se dice cambia de color.  - mode 'marker': la palabra lleva un marcador detrás.
+//  - mode 'word': una sola palabra cada vez, grande.         - mode 'plain': frase completa sin resaltar.
 export const CAPTION_STYLES = {
-  karaoke: { label: 'Karaoke amarillo', primary: '&H003DE6FF', secondary: '&H00FFFFFF', karaoke: true, upper: true, box: false, size: 0.045 },
-  resalte: { label: 'Resalte rosa', primary: '&H00552DFF', secondary: '&H00FFFFFF', karaoke: true, upper: true, box: false, size: 0.045 },
-  clasico: { label: 'Clásico blanco', primary: '&H00FFFFFF', secondary: '&H00FFFFFF', karaoke: false, upper: false, box: false, size: 0.04 },
-  caja: { label: 'Caja negra', primary: '&H00FFFFFF', secondary: '&H00FFFFFF', karaoke: false, upper: false, box: true, size: 0.036 },
+  karaoke: { label: 'Karaoke amarillo', font: 'Montserrat Black', size: 0.06, upper: true, mode: 'color', hi: '&H003DE6FF&', words: 3 },
+  verde: { label: 'Viral verde', font: 'Montserrat Black', size: 0.064, upper: true, mode: 'color', hi: '&H006BFF3D&', words: 2, shadow: 0.09 },
+  resalte: { label: 'Marcador rosa', font: 'Montserrat ExtraBold', size: 0.056, upper: true, mode: 'marker', hi: '&H00552DFF&', words: 3 },
+  morado: { label: 'Marcador morado', font: 'Montserrat ExtraBold', size: 0.056, upper: true, mode: 'marker', hi: '&H00F0408F&', words: 3 },
+  palabra: { label: 'Palabra a palabra', font: 'Anton', size: 0.1, upper: true, mode: 'word', hi: '&H00FFFFFF&', words: 1 },
+  titular: { label: 'Titular', font: 'Bebas Neue', size: 0.085, upper: true, mode: 'color', hi: '&H003DE6FF&', words: 3 },
+  manuscrito: { label: 'Manuscrito', font: 'Caveat', bold: true, size: 0.075, upper: false, mode: 'color', hi: '&H003DE6FF&', words: 4, outline: 0.06 },
+  clasico: { label: 'Simple blanco', font: 'Montserrat ExtraBold', size: 0.05, upper: false, mode: 'plain', words: 5 },
+  caja: { label: 'Caja negra', font: 'Montserrat ExtraBold', size: 0.045, upper: false, mode: 'plain', box: true, words: 5 },
 };
 export const CAPTION_POSITIONS = ['bottom', 'middle'];
+export const FONTS_DIR = fileURLToPath(new URL('../public/fonts/', import.meta.url));
+
+// Parte las frases en trozos cortos (como en TikTok/Reels): pocas palabras y pocas letras por línea.
+function chunkLines(lines, maxWords, maxChars) {
+  const out = [];
+  for (const ln of lines) {
+    let cur = [];
+    for (const w of ln) {
+      const len = cur.map((x) => x.word.trim()).join(' ').length + w.word.trim().length + 1;
+      if (cur.length && (cur.length >= maxWords || len > maxChars)) { out.push(cur); cur = []; }
+      cur.push(w);
+    }
+    if (cur.length) out.push(cur);
+  }
+  return out;
+}
 
 export function buildAss(words, clipStart, clipEnd, W, H, { style = 'karaoke', position = 'bottom' } = {}) {
   const st = CAPTION_STYLES[style] || CAPTION_STYLES.karaoke;
-  const lines = groupLines(words, clipStart, clipEnd);
   const fs = Math.round(H * st.size);
+  const lines = chunkLines(groupLines(words, clipStart, clipEnd), st.words, st.mode === 'word' ? 40 : st.upper ? 16 : 26);
   const align = position === 'middle' ? 5 : 2;
-  const marginV = position === 'middle' ? 0 : Math.round(H * 0.22);
+  const marginV = position === 'middle' ? 0 : Math.round(H * 0.2);
+  const outW = st.box ? Math.round(fs / 3.5) : Math.max(3, Math.round(fs * (st.outline ?? 0.12)));
+  const shad = st.box ? 0 : Math.round(fs * (st.shadow ?? 0.05));
   // Con caja (BorderStyle 3) el color de contorno es el fondo de la caja.
-  const outline = st.box ? '&H40000000' : '&H00000000';
-  const border = st.box ? 3 : 1;
-  const outW = st.box ? Math.round(fs / 4) : Math.round(fs / 9);
+  const style0 = `Style: Main,${st.font},${fs},&H00FFFFFF,&H00FFFFFF,${st.box ? '&H33000000' : '&H00000000'},&H99000000,${st.bold ? -1 : 0},0,0,0,100,100,${st.upper ? 1 : 0},0,${st.box ? 3 : 1},${outW},${shad},${align},${Math.round(W * 0.07)},${Math.round(W * 0.07)},${marginV},1`;
   const head = `[Script Info]
 ScriptType: v4.00+
 PlayResX: ${W}
 PlayResY: ${H}
 WrapStyle: 0
+ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Main,${ASS_FONT},${fs},${st.primary},${st.secondary},${outline},&H80000000,-1,0,0,0,100,100,0,0,${border},${outW},${st.box ? 0 : Math.round(fs / 18)},${align},${Math.round(W * 0.08)},${Math.round(W * 0.08)},${marginV},1
+${style0}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
-  const ev = lines.map((ln, i) => {
-    const s = Math.max(ln[0].start, clipStart) - clipStart;
-    const nextStart = lines[i + 1] ? lines[i + 1][0].start - clipStart : Infinity;
-    const e = Math.min(ln[ln.length - 1].end - clipStart + 0.25, nextStart, clipEnd - clipStart);
-    const txt = (w) => assEscape(st.upper ? w.word.trim().toUpperCase() : w.word.trim());
-    // En estilos karaoke se resalta la palabra que se está diciendo.
-    const parts = st.karaoke ? ln.map((w) => `{\\k${Math.max(1, Math.round((w.end - w.start) * 100))}}${txt(w)}`) : ln.map(txt);
-    return `Dialogue: 0,${assTime(s)},${assTime(Math.max(e, s + 0.3))},Main,,0,0,0,,${parts.join(' ')}`;
+  const T = (t) => Math.max(0, t - clipStart);
+  const end = clipEnd - clipStart;
+  const txt = (w) => assEscape(st.upper ? w.word.trim().toUpperCase() : w.word.trim());
+  const pop = (from) => `{\\fscx${from}\\fscy${from}\\t(0,110,\\fscx100\\fscy100)}`;
+  const ev = [];
+  const add = (s, e, text) => { if (e - s >= 0.05 && s < end) ev.push(`Dialogue: 0,${assTime(s)},${assTime(Math.min(e, end))},Main,,0,0,0,,${text}`); };
+  lines.forEach((ln, i) => {
+    const s = T(ln[0].start);
+    const next = lines[i + 1] ? T(lines[i + 1][0].start) : Infinity;
+    const e = Math.max(s + 0.3, Math.min(T(ln[ln.length - 1].end) + 0.2, next));
+    if (st.mode === 'plain') { add(s, e, pop(92) + ln.map(txt).join(' ')); return; }
+    // Un evento por palabra: la que se está diciendo va resaltada (o sola, en «palabra a palabra»).
+    ln.forEach((w, k) => {
+      const ws = k === 0 ? s : T(w.start);
+      const we = k < ln.length - 1 ? T(ln[k + 1].start) : e;
+      if (st.mode === 'word') { add(ws, we, pop(70) + txt(w)); return; }
+      const parts = ln.map((x, j) => {
+        if (j !== k) return txt(x);
+        return st.mode === 'marker'
+          ? `\\h{\\3c${st.hi}\\bord${Math.round(fs * 0.17)}\\shad0}${txt(x)}{\\3c&H00000000&\\bord${outW}\\shad${shad}}\\h`
+          : `{\\c${st.hi}}${txt(x)}{\\c&H00FFFFFF&}`;
+      });
+      add(ws, we, (k === 0 ? pop(85) : '') + parts.join(' '));
+    });
   });
   return head + ev.join('\n') + '\n';
 }
 
-// Fuentes: DejaVu Sans en Linux/Docker; en Windows, Arial del sistema (FONT_FILE permite elegir otra).
-const IS_WIN = process.platform === 'win32';
-const ASS_FONT = IS_WIN ? 'Arial' : 'DejaVu Sans';
-const fontArg = () => {
-  const file = process.env.FONT_FILE || (IS_WIN ? `${process.env.WINDIR || 'C:\\Windows'}\\Fonts\\arialbd.ttf` : '');
-  return file ? `fontfile='${filterPath(file)}'` : "font='DejaVu Sans'";
-};
+// Marca de agua con la fuente incluida (FONT_FILE permite elegir otra).
+const fontArg = () => `fontfile='${filterPath(process.env.FONT_FILE || path.join(FONTS_DIR, 'Montserrat-ExtraBold.ttf'))}'`;
 const filterPath = (p) => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 
 export function clipFilter({ W, H, layout, assFile, watermark, track }) {
@@ -238,7 +276,7 @@ export function clipFilter({ W, H, layout, assFile, watermark, track }) {
       g = `[0:v]split=2[a][b];[a]${bg}[bg];[b]${fit}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`;
     }
   }
-  if (assFile) g += `,ass='${filterPath(assFile)}'`;
+  if (assFile) g += `,ass=filename='${filterPath(assFile)}':fontsdir='${filterPath(FONTS_DIR)}'`;
   if (watermark) g += `,drawtext=${fontArg()}:text='VIRALCLIP AI':fontcolor=white@0.7:fontsize=${Math.round(H / 42)}:borderw=2:bordercolor=black@0.45:x=(w-text_w)/2:y=h*0.05`;
   return g + '[v]';
 }

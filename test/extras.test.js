@@ -22,7 +22,10 @@ test('estilos de subtítulos generan ASS distintos', () => {
   const k = buildAss(w, 0, 5, 720, 1280, { style: 'karaoke' });
   const c = buildAss(w, 0, 5, 720, 1280, { style: 'clasico', position: 'middle' });
   const b = buildAss(w, 0, 5, 720, 1280, { style: 'caja' });
-  assert.match(k, /\{\\k\d+\}HOLA/);
+  assert.match(k, /\{\\c&H003DE6FF&\}HOLA\{\\c&H00FFFFFF&\} MUNDO/); // palabra activa en amarillo
+  assert.match(k, /HOLA \{\\c&H003DE6FF&\}MUNDO/);
+  assert.match(buildAss(w, 0, 5, 720, 1280, { style: 'resalte' }), /\\3c&H00552DFF&\\bord\d+\\shad0\}HOLA/); // marcador detrás
+  assert.doesNotMatch(buildAss(w, 0, 5, 720, 1280, { style: 'palabra' }), /HOLA MUNDO|HOLA \{/); // una palabra cada vez
   assert.doesNotMatch(c, /\\k/);
   assert.match(c, /hola mundo/);
   assert.match(c, /,5,\d+,\d+,0,1$/m); // alineación central, margen 0

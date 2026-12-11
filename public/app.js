@@ -428,10 +428,12 @@ async function viewProjects() {
 }
 
 // ---------------- Ajustes antes de procesar ("Obtener clips") ----------------
-const CAP_SAMPLE = ['ESTO', 'ES', 'LO', 'QUE', 'NADIE', 'TE', 'CUENTA'];
-function capSample(style, active = 2) {
-  const words = style === 'clasico' || style === 'caja' ? ['Esto', 'es', 'lo', 'que', 'nadie', 'te', 'cuenta'] : CAP_SAMPLE;
-  return words.map((w, i) => `<span${i === active && (style === 'karaoke' || style === 'resalte') ? ' class="on"' : ''}>${w}</span>`).join(' ');
+// Muestra de cada estilo: cuántas palabras salen a la vez y cuál va resaltada (como en el video final).
+const CAP_SAMPLE = ['esto', 'es', 'lo', 'que', 'nadie', 'te', 'cuenta'];
+const CAP_SHOW = { karaoke: [3, 2], verde: [2, 1], resalte: [3, 2], morado: [3, 2], palabra: [1, 0], titular: [3, 2], manuscrito: [4, 2], clasico: [4, -1], caja: [4, -1] };
+function capSample(style) {
+  const [n, on] = CAP_SHOW[style] || [3, 2];
+  return CAP_SAMPLE.slice(0, n).map((w, i) => `<span${i === on ? ' class="on"' : ''}>${w}</span>`).join(' ');
 }
 
 async function viewNew() {
