@@ -14,7 +14,7 @@ fs.mkdirSync(shots, { recursive: true });
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vc-e2e-'));
 const PORT = 3190;
 const BASE = `http://localhost:${PORT}`;
-const VID = await makeVideo(path.join(os.tmpdir(), 'vc-fixture-90s.mp4'));
+const VID = await makeVideo(path.join(os.tmpdir(), 'vc-fixture-200s.mp4'), { seconds: 200 });
 
 // Servidor SMTP local real: recibe el correo de verificación que envía la app.
 const { SMTPServer } = await import('smtp-server');
@@ -34,7 +34,7 @@ const claude = await mockServer((_req, body) => ({ body: {
 const srv = spawn(process.execPath, ['src/server.js'], {
   env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, PUBLIC_URL: BASE, NODE_ENV: 'development', ADMIN_EMAILS: 'laura@example.com',
     SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.server.address().port), MAIL_FROM: 'VIRALCLIP AI <no-responder@viralclip.test>',
-    ANTHROPIC_API_KEY: 'sk-ant-e2e', ANTHROPIC_BASE_URL: claude.url, BACKUP_INTERVAL_HOURS: '0' },
+    ANTHROPIC_API_KEY: 'sk-ant-e2e', ANTHROPIC_BASE_URL: claude.url, BACKUP_INTERVAL_HOURS: '0', AUTO_RENDER: '0' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let srvLog = '';
@@ -51,7 +51,7 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
 
   await page.goto(BASE);
-  await page.waitForSelector('.hero');
+  await page.waitForSelector('.hero2');
   await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/1-portada.png` });
 
   await page.click('text=Crear cuenta gratis');
@@ -180,7 +180,7 @@ try {
   const anon = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
   const ap = await anon.newPage();
   await ap.goto(BASE);
-  await ap.waitForSelector('.hero');
+  await ap.waitForSelector('.hero2');
   await ap.waitForTimeout(500); await ap.screenshot({ path: `${shots}/9-movil-portada.png`, fullPage: true });
 
   // Páginas legales
@@ -199,7 +199,7 @@ try {
   await page.waitForSelector('.toast:has-text("Contraseña actualizada")');
   await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/11-cuenta.png`, fullPage: true });
   await page.click('#logout');
-  await page.waitForSelector('.hero');
+  await page.waitForSelector('.hero2');
   await page.goto(`${BASE}/#/entrar`);
   if (!(await page.locator('a:has-text("Olvidaste")').count())) errors.push('Falta "¿Olvidaste tu contraseña?" con el correo configurado');
   await page.fill('#email', 'laura@example.com');
