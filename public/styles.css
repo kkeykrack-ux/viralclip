@@ -1,3 +1,12 @@
+@font-face { font-family: "Bangers"; src: url(/fonts/Bangers-Regular.ttf); font-display: swap; }
+@font-face { font-family: "Luckiest Guy"; src: url(/fonts/LuckiestGuy-Regular.ttf); font-display: swap; }
+@font-face { font-family: "Poppins ExtraBold"; src: url(/fonts/Poppins-ExtraBold.ttf); font-display: swap; }
+@font-face { font-family: "Lilita One"; src: url(/fonts/LilitaOne-Regular.ttf); font-display: swap; }
+@font-face { font-family: "Archivo Black"; src: url(/fonts/ArchivoBlack-Regular.ttf); font-display: swap; }
+@font-face { font-family: "Russo One"; src: url(/fonts/RussoOne-Regular.ttf); font-display: swap; }
+@font-face { font-family: "Permanent Marker"; src: url(/fonts/PermanentMarker-Regular.ttf); font-display: swap; }
+@font-face { font-family: "Titan One"; src: url(/fonts/TitanOne-Regular.ttf); font-display: swap; }
+@font-face { font-family: "DM Serif Display"; src: url(/fonts/DMSerifDisplay-Italic.ttf); font-display: swap; font-style: italic; }
 @font-face { font-family: "Montserrat Black"; src: url(/fonts/Montserrat-Black.ttf); font-display: swap; }
 @font-face { font-family: "Montserrat ExtraBold"; src: url(/fonts/Montserrat-ExtraBold.ttf); font-display: swap; }
 @font-face { font-family: Anton; src: url(/fonts/Anton-Regular.ttf); font-display: swap; }
@@ -416,6 +425,25 @@ textarea { resize: vertical; font: inherit; line-height: 1.45; }
 .capx.s-clasico, .capx.s-caja { font: 800 12px/1.25 "Montserrat ExtraBold", sans-serif; text-transform: none; }
 .capx.s-caja { gap: 0; text-shadow: none; -webkit-text-stroke: 0; }
 .capx.s-caja span { background: rgba(0,0,0,.85); padding: 1px 3px; }
+.capx.s-comic { font: 400 20px/1 Bangers, sans-serif; letter-spacing: .02em; }
+.capx.s-comic .on, .capx.s-pop3d .on { color: #ffe63d; }
+.capx.s-bestia { font: 400 17px/1 "Luckiest Guy", sans-serif; -webkit-text-stroke: 1px #000; }
+.capx.s-bestia .on { color: #3dff6b; }
+.capx.s-neon { font: 800 13px/1.2 "Poppins ExtraBold", sans-serif; -webkit-text-stroke: 0; text-shadow: 0 0 3px #00e5ff, 0 0 8px #00e5ff, 0 0 14px #00e5ff; }
+.capx.s-neon .on { color: #ff4fd8; }
+.capx.s-limpio { font: 800 13px/1.2 "Poppins ExtraBold", sans-serif; text-transform: none; -webkit-text-stroke: 0; text-shadow: 0 2px 6px rgba(0,0,0,.7); }
+.capx.s-limpio .on { color: #ffe63d; }
+.capx.s-burbuja { font: 400 17px/1.1 "Lilita One", sans-serif; }
+.capx.s-burbuja .on { background: #ffd700; color: #000; border-radius: .35em; padding: 0 .2em; text-shadow: none; -webkit-text-stroke: 0; }
+.capx.s-impacto { font: 400 13px/1.2 "Archivo Black", sans-serif; }
+.capx.s-impacto .on { background: #e60023; border-radius: .25em; padding: 0 .2em; text-shadow: none; -webkit-text-stroke: 0; }
+.capx.s-gamer { font: 400 14px/1.2 "Russo One", sans-serif; -webkit-text-stroke: 0; text-shadow: 1px 1px 0 #1e0a40, -1px -1px 0 #1e0a40, 1px -1px 0 #1e0a40, -1px 1px 0 #1e0a40, 0 3px 0 #1e0a40; }
+.capx.s-gamer .on { color: #00e5ff; }
+.capx.s-rotulador { font: 400 15px/1.1 "Permanent Marker", sans-serif; }
+.capx.s-rotulador .on { color: #ff8a00; }
+.capx.s-pop3d { font: 400 15px/1.1 "Titan One", sans-serif; text-shadow: 0 0 1px #000, 3px 3px 0 #7b2ff7; }
+.capx.s-elegante { font: italic 400 19px/1.1 "DM Serif Display", serif; text-transform: none; -webkit-text-stroke: 0; }
+.capx.s-elegante .on { color: #f5c542; }
 .layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .ltile b em { font-style: normal; font-size: 11px; color: #10140a; background: var(--lime); padding: 1px 6px; border-radius: 99px; margin-left: 4px; vertical-align: 2px; }
 .mini { position: relative; width: 44px; aspect-ratio: 9 / 16; border-radius: 6px; overflow: hidden; background: linear-gradient(160deg, #3a3f63, #1c2033); }
