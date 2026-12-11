@@ -474,7 +474,8 @@ function clipCard(c, p) {
     </div>
     <div class="opts">
       <div><label>Formato vertical</label><select name="layout" ${working ? 'disabled' : ''}>
-        <option value="fit" ${c.layout === 'fit' ? 'selected' : ''}>Plano completo (recomendado)</option>
+        <option value="track" ${c.layout === 'track' ? 'selected' : ''}>Seguir a la persona (recomendado)</option>
+        <option value="fit" ${c.layout === 'fit' ? 'selected' : ''}>Plano completo</option>
         <option value="crop" ${c.layout === 'crop' ? 'selected' : ''}>Recortar centro (muy cerca)</option>
         <option value="blur" ${c.layout === 'blur' ? 'selected' : ''}>Fondo desenfocado</option></select></div>
       <label class="check" title="${subsDisabled ? 'No hay transcripción para este video' : ''}"><input type="checkbox" name="subs" ${c.subtitles && !subsDisabled ? 'checked' : ''} ${subsDisabled || working ? 'disabled' : ''}> Subtítulos automáticos</label>

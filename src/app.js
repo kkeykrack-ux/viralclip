@@ -26,7 +26,7 @@ const PUBLIC = path.join(here, '..', 'public');
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new HttpError(status, msg); };
 
-const LAYOUTS = ['fit', 'blur', 'crop'];
+const LAYOUTS = ['track', 'fit', 'blur', 'crop'];
 
 export function createApp({ cfg, db, queue, paypal, mailer = null, log = console }) {
   setOwnerEmails(cfg.adminEmails);
@@ -400,7 +400,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     const id = newId();
     const hasWords = Boolean(p.transcript_json && JSON.parse(p.transcript_json).words?.length);
     db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at, layout)
-                VALUES (?,?,?,?,NULL,NULL,?,?,'manual','suggested',?,?,'fit')`)
+                VALUES (?,?,?,?,NULL,NULL,?,?,'manual','suggested',?,?,'track')`)
       .run(id, p.id, req.user.id, String(req.body?.title || 'Clip manual').slice(0, 80), start, end, hasWords ? 1 : 0, Date.now());
     res.status(201).json({ clip: clipOut(db.prepare('SELECT * FROM clips WHERE id=?').get(id)) });
   });
@@ -413,7 +413,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     const rendered = db.prepare("SELECT COUNT(*) n FROM clips WHERE project_id=? AND status IN ('done','queued','rendering') AND id != ?").get(p.id, c.id).n;
     if (rendered >= plan.maxClipsPerProject) fail(402, `Tu plan ${plan.name} permite generar ${plan.maxClipsPerProject} clips por proyecto. Pásate a Pro para generar más.`);
     const { start, end } = readRange(req.body || {}, p.duration, c);
-    const layout = LAYOUTS.includes(req.body?.layout) ? req.body.layout : 'fit';
+    const layout = LAYOUTS.includes(req.body?.layout) ? req.body.layout : 'track';
     const hasWords = Boolean(p.transcript_json && JSON.parse(p.transcript_json).words?.length);
     const subtitles = req.body?.subtitles === undefined ? c.subtitles : (req.body.subtitles ? 1 : 0);
     const title = req.body?.title ? String(req.body.title).slice(0, 80) : c.title;

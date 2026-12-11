@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS clips (
   source TEXT NOT NULL,           -- ai | audio | manual
   status TEXT NOT NULL,           -- suggested | queued | rendering | done | error
   status_detail TEXT,
-  layout TEXT NOT NULL DEFAULT 'fit',
+  layout TEXT NOT NULL DEFAULT 'track',
   subtitles INTEGER NOT NULL DEFAULT 1,
   output_path TEXT,
   created_at INTEGER NOT NULL,
