@@ -1,6 +1,6 @@
 {
   "name": "viralclip-ai",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "VIRALCLIP AI: convierte videos largos en clips verticales con IA",
   "main": "index.js",
   "scripts": {

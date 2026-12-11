@@ -42,7 +42,9 @@ const timer = setTimeout(() => {
   stop();
 }, 60e3);
 
+let log = '';
 const onData = (d) => {
+  log = (log + String(d)).slice(-4000);
   const m = String(d).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
   if (!m || url) return;
   url = m[0];
@@ -60,7 +62,12 @@ const onData = (d) => {
 tunnel.stdout.on('data', onData);
 tunnel.stderr.on('data', onData);
 tunnel.on('exit', (code) => {
-  if (!url) console.error(`No se pudo abrir el túnel (cloudflared terminó con código ${code}).`);
+  if (!url) {
+    console.error(`No se pudo abrir el túnel (cloudflared terminó con código ${code}).`);
+    const lines = log.split(/\r?\n/).filter((l) => /ERR|error|failed|429|Too Many/i.test(l)).slice(-5);
+    if (lines.length) console.error('Lo que respondió Cloudflare:\n  ' + lines.join('\n  '));
+    if (/429|Too Many/i.test(log)) console.error('Cloudflare limita cuántos túneles gratuitos se abren seguidos: espera unos minutos y vuelve a intentarlo.');
+  }
   else console.log('Se cerró el túnel de Cloudflare.');
   server?.kill('SIGTERM');
   process.exit(code || 0);

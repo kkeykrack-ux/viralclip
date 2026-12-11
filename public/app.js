@@ -273,6 +273,8 @@ function uploadFile(file, L) {
   const drop = $('#drop');
   drop.classList.add('busy');
   $('#up').hidden = false;
+  $('#bar').style.width = '0%';
+  $('#uptxt').textContent = `Subiendo ${file.name}…`;
   const fd = new FormData();
   fd.append('video', file);
   const xhr = new XMLHttpRequest();
@@ -283,16 +285,31 @@ function uploadFile(file, L) {
     $('#bar').style.width = `${p}%`;
     $('#uptxt').textContent = p < 100 ? `Subiendo ${file.name}… ${Math.round(p)}%` : 'Verificando el video…';
   };
+  // Si la subida falla, el motivo queda escrito en el recuadro (no solo en un aviso que desaparece).
+  const failUpload = (msg) => {
+    drop.classList.remove('busy');
+    $('#bar').style.width = '0%';
+    $('#uptxt').innerHTML = `<span class="upload-err">${esc(msg)}</span>`;
+    toast(msg, true);
+  };
   xhr.onload = () => {
     let data = {};
     try { data = JSON.parse(xhr.responseText); } catch { /* vacío */ }
     if (xhr.status === 201) { toast('Video subido. Empezamos el análisis.'); location.hash = `#/proyecto/${data.project.id}`; return; }
-    drop.classList.remove('busy'); $('#up').hidden = true;
-    toast(data.error || `No se pudo subir (error ${xhr.status}).`, true);
+    failUpload(data.error || uploadErrorText(xhr.status));
     if (data.code === 'quota') location.hash = '#/planes';
   };
-  xhr.onerror = () => { drop.classList.remove('busy'); $('#up').hidden = true; toast('Se perdió la conexión durante la subida.', true); };
+  xhr.onerror = () => failUpload('Se perdió la conexión durante la subida. Revisa tu internet y vuelve a intentarlo.');
+  xhr.ontimeout = () => failUpload('La subida tardó demasiado y se canceló. Prueba con un video más corto o con mejor conexión.');
+  xhr.timeout = 30 * 60e3;
   xhr.send(fd);
+}
+
+// Mensajes para errores que no vienen de VIRALCLIP (p. ej. del túnel o proxy que hay delante).
+function uploadErrorText(status) {
+  if (status === 413) return 'El archivo es demasiado grande para esta conexión. Con una dirección trycloudflare.com el máximo es 100 MB.';
+  if ([502, 503, 504, 520, 521, 522, 523, 524, 530].includes(status)) return `El servidor no respondió a tiempo (error ${status}). Comprueba que la ventana de VIRALCLIP sigue abierta y vuelve a intentarlo.`;
+  return `No se pudo subir (error ${status}).`;
 }
 
 // ---------------- Proyecto ----------------
