@@ -212,10 +212,20 @@ const fontArg = () => {
 const filterPath = (p) => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 
 export function clipFilter({ W, H, layout, assFile, watermark }) {
-  let g = layout === 'blur'
-    ? `[0:v]split=2[a][b];[a]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,eq=brightness=-0.06[bg];` +
-      `[b]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`
-    : `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
+  const bg = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,eq=brightness=-0.06`;
+  const FIT_ZOOM = 1.25; // "Plano completo": se ve ~80% del ancho de un video horizontal, centrado.
+  let g;
+  if (layout === 'crop') {
+    g = `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
+  } else if (layout === 'blur') {
+    g = `[0:v]split=2[a][b];[a]${bg}[bg];[b]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg];` +
+      `[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`;
+  } else {
+    // Plano completo (por defecto): la escena casi entera, un poco más grande, sin cortar a las personas.
+    const fw = Math.round((W * FIT_ZOOM) / 2) * 2;
+    g = `[0:v]split=2[a][b];[a]${bg}[bg];[b]scale=${fw}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
+      `crop='min(iw,${W})':ih[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`;
+  }
   if (assFile) g += `,ass='${filterPath(assFile)}'`;
   if (watermark) g += `,drawtext=${fontArg()}:text='VIRALCLIP AI':fontcolor=white@0.7:fontsize=${Math.round(H / 42)}:borderw=2:bordercolor=black@0.45:x=(w-text_w)/2:y=h*0.05`;
   return g + '[v]';
