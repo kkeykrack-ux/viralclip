@@ -274,7 +274,9 @@ const fontArg = () => `fontfile='${filterPath(process.env.FONT_FILE || path.join
 const filterPath = (p) => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 
 export function clipFilter({ W, H, layout, assFile, watermark, track }) {
-  const bg = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,eq=brightness=-0.06`;
+  // Fondo desenfocado: se desenfoca a tamaño pequeño y se amplía (mismo aspecto, varias veces más rápido).
+  const bw = Math.round(W / 12) * 2, bh = Math.round(H / 12) * 2;
+  const bg = `scale=${bw}:${bh}:force_original_aspect_ratio=increase,crop=${bw}:${bh},boxblur=3:2,scale=${W}:${H}:flags=bilinear,eq=brightness=-0.06`;
   const FIT_ZOOM = 1.25; // "Plano completo": se ve ~80% del ancho de un video horizontal, centrado.
   let g;
   if (layout === 'crop') {
@@ -304,23 +306,62 @@ export function clipFilter({ W, H, layout, assFile, watermark, track }) {
   return g + '[v]';
 }
 
+// Codificadores de video. Si el equipo tiene tarjeta gráfica (NVIDIA, Intel o AMD) se usa: es mucho más rápido.
+const ENCODERS = {
+  libx264: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p'],
+  h264_nvenc: ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0', '-pix_fmt', 'yuv420p'],
+  h264_qsv: ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-global_quality', '23', '-pix_fmt', 'nv12'],
+  h264_amf: ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '22', '-qp_p', '24', '-pix_fmt', 'yuv420p'],
+  h264_videotoolbox: ['-c:v', 'h264_videotoolbox', '-q:v', '60', '-pix_fmt', 'yuv420p'],
+};
+let encoderPick = null;
+// VIDEO_ENCODER=auto (por defecto) prueba los de tarjeta gráfica con un video diminuto y se queda con el primero que funciona.
+export function videoEncoder() {
+  if (encoderPick) return encoderPick;
+  const want = (process.env.VIDEO_ENCODER || 'auto').trim();
+  if (want !== 'auto') return (encoderPick = Promise.resolve(ENCODERS[want] ? want : 'libx264'));
+  encoderPick = (async () => {
+    const order = process.platform === 'darwin' ? ['h264_videotoolbox'] : ['h264_nvenc', 'h264_qsv', 'h264_amf'];
+    for (const enc of order) {
+      try {
+        await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1080x1920:rate=30:duration=0.5', ...ENCODERS[enc], '-f', 'null', '-'], { timeoutMs: 20e3 });
+        console.log(`[render] usando la tarjeta gráfica para generar los clips (${enc})`);
+        return enc;
+      } catch { /* este equipo no lo tiene */ }
+    }
+    return 'libx264';
+  })();
+  return encoderPick;
+}
+
 export async function renderClip({ input, out, start, end, resolution, layout, assFile, watermark, hasAudio, onProgress, track }) {
   const H = resolution === 1080 ? 1920 : 1280;
   const W = resolution === 1080 ? 1080 : 720;
-  const args = ['-y', '-v', 'error', '-ss', String(start), '-i', input, '-t', String(end - start),
-    '-filter_complex', clipFilter({ W, H, layout, assFile, watermark, track }), '-map', '[v]'];
-  if (hasAudio) args.push('-map', '0:a:0', '-c:a', 'aac', '-b:a', '128k', '-ac', '2');
-  args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-r', '30',
-    '-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', out);
+  const enc = await videoEncoder();
   const total = end - start;
-  let last = -1;
-  await run('ffmpeg', args, {
-    onStdout: (chunk) => {
-      const m = [...chunk.matchAll(/out_time_us=(\d+)/g)].pop();
-      if (!m || !onProgress) return;
-      const pct = Math.min(99, Math.floor((Number(m[1]) / 1e6 / total) * 100));
-      if (pct > last) { last = pct; onProgress(pct); }
-    },
-  });
+  const attempt = (encoder) => {
+    const args = ['-y', '-v', 'error', '-ss', String(start), '-i', input, '-t', String(total),
+      '-filter_complex', clipFilter({ W, H, layout, assFile, watermark, track }), '-map', '[v]'];
+    if (hasAudio) args.push('-map', '0:a:0', '-c:a', 'aac', '-b:a', '128k', '-ac', '2');
+    args.push(...ENCODERS[encoder], '-r', '30', '-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', out);
+    let last = -1;
+    return run('ffmpeg', args, {
+      onStdout: (chunk) => {
+        const m = [...chunk.matchAll(/out_time_us=(\d+)/g)].pop();
+        if (!m || !onProgress) return;
+        const pct = Math.min(99, Math.floor((Number(m[1]) / 1e6 / total) * 100));
+        if (pct > last) { last = pct; onProgress(pct); }
+      },
+    });
+  };
+  try {
+    await attempt(enc);
+  } catch (e) {
+    if (enc === 'libx264') throw e;
+    // La tarjeta gráfica falló con este clip: se genera con el procesador y no se vuelve a usar.
+    console.warn(`[render] ${enc} falló (${String(e.message).slice(0, 200)}); se usa libx264`);
+    encoderPick = Promise.resolve('libx264');
+    await attempt('libx264');
+  }
   if (!fs.existsSync(out) || fs.statSync(out).size < 1000) throw new Error('El render no produjo un archivo válido.');
 }

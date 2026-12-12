@@ -36,8 +36,10 @@ export class JobQueue {
       ? 'SELECT u.* FROM projects p JOIN users u ON u.id=p.user_id WHERE p.id=?'
       : 'SELECT u.* FROM clips c JOIN users u ON u.id=c.user_id WHERE c.id=?').get(id);
     const pro = Boolean(owner && userPlan(owner).key === 'pro');
-    const job = { kind, id, pro };
-    const i = pro ? this.queue.findIndex((j) => !j.pro) : -1;
+    // Los clips de un directo en curso van primero: tienen que llegar mientras el directo sigue.
+    const live = kind === 'render' && Boolean(this.db.prepare("SELECT 1 FROM clips c JOIN projects p ON p.id=c.project_id WHERE c.id=? AND p.status='live'").get(id));
+    const job = { kind, id, pro, live };
+    const i = live ? this.queue.findIndex((j) => !j.live) : pro ? this.queue.findIndex((j) => !j.pro && !j.live) : -1;
     if (i === -1) this.queue.push(job); else this.queue.splice(i, 0, job);
     this.#tick();
   }
