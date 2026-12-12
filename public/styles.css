@@ -448,7 +448,7 @@ textarea { resize: vertical; font: inherit; line-height: 1.45; }
 .ltile b em { font-style: normal; font-size: 11px; color: #10140a; background: var(--lime); padding: 1px 6px; border-radius: 99px; margin-left: 4px; vertical-align: 2px; }
 .mini { position: relative; width: 44px; aspect-ratio: 9 / 16; border-radius: 6px; overflow: hidden; background: linear-gradient(160deg, #3a3f63, #1c2033); }
 .mini i { position: absolute; left: 50%; transform: translateX(-50%); background: linear-gradient(160deg, #ff7a59, #9b3dff); }
-.mini.l-track i { width: 100%; height: 56%; top: 22%; }
+.mini.l-track i { width: 100%; height: 100%; top: 0; }
 .mini.l-fit i { width: 125%; height: 40%; top: 30%; }
 .mini.l-blur i { width: 100%; height: 32%; top: 34%; }
 .mini.l-crop i { width: 100%; height: 100%; top: 0; }
@@ -462,7 +462,8 @@ textarea { resize: vertical; font: inherit; line-height: 1.45; }
 .pv .fg { position: relative; width: 100%; height: 100%; object-fit: cover; }
 .pv.l-crop .bg { display: none; }
 .pv.l-crop .fgwrap { top: 0; bottom: 0; transform: none; }
-.pv.l-track .fgwrap { aspect-ratio: 4 / 5; }
+.pv.l-track .bg { display: none; }
+.pv.l-track .fgwrap { top: 0; bottom: 0; transform: none; }
 .pv.l-blur .fgwrap { aspect-ratio: 16 / 9; }
 .pv.l-fit .fgwrap { aspect-ratio: 64 / 45; }
 .pv.l-fit .fg { width: 125%; margin-left: -12.5%; }

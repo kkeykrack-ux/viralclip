@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TRACK_ASPECT, trackExpr, fitEnable } from './framing.js';
+import { TRACK_ASPECT, trackExpr } from './framing.js';
 
 export function run(cmd, args, { timeoutMs = 6 * 3600e3, onStdout } = {}) {
   return new Promise((resolve, reject) => {
@@ -298,7 +298,8 @@ export function clipFilter({ W, H, layout, assFile, watermark, track }) {
   const bg = `scale=${bw}:${bh}:force_original_aspect_ratio=increase,crop=${bw}:${bh},boxblur=3:2,scale=${W}:${H}:flags=bilinear,eq=brightness=-0.06`;
   const FIT_ZOOM = 1.25; // "Plano completo": se ve ~80% del ancho de un video horizontal, centrado.
   let g;
-  if (layout === 'crop') {
+  if (layout === 'crop' || (layout === 'track' && !track)) {
+    // Pantalla completa: llena el 9:16 recortando por los lados.
     g = `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
   } else if (layout === 'blur') {
     g = `[0:v]split=2[a][b];[a]${bg}[bg];[b]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg];` +
@@ -308,14 +309,9 @@ export function clipFilter({ W, H, layout, assFile, watermark, track }) {
     const fw = Math.round((W * FIT_ZOOM) / 2) * 2;
     const fit = `scale=${fw}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,crop='min(iw,${W})':ih`;
     if (layout === 'track' && track) {
-      // Seguir a la persona: ventana más estrecha que sigue a las caras; en escenas sin personas, plano completo.
+      // Seguir a quien habla: ventana vertical 9:16 que sigue a la persona y llena toda la pantalla.
       const cw = `trunc(min(iw,ih*${TRACK_ASPECT})/2)*2`;
-      const trk = `crop=w='${cw}':h=ih:x='clip(iw*(${trackExpr(track.scenes)})-ow/2,0,iw-ow)':y=0,scale=${W}:-2`;
-      const en = fitEnable(track.scenes);
-      g = en
-        ? `[0:v]split=3[a][b][c];[a]${bg}[bg];[b]${fit}[fit];[c]${trk}[trk];` +
-          `[bg][fit]overlay=(W-w)/2:(H-h)/2:enable='${en}'[m];[m][trk]overlay=(W-w)/2:(H-h)/2:enable='lt(${en},1)',setsar=1`
-        : `[0:v]split=2[a][c];[a]${bg}[bg];[c]${trk}[trk];[bg][trk]overlay=(W-w)/2:(H-h)/2,setsar=1`;
+      g = `[0:v]crop=w='${cw}':h=ih:x='clip(iw*(${trackExpr(track.scenes)})-ow/2,0,iw-ow)':y=0,scale=${W}:${H},setsar=1`;
     } else {
       g = `[0:v]split=2[a][b];[a]${bg}[bg];[b]${fit}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`;
     }

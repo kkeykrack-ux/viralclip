@@ -4,33 +4,32 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { makeVideo } from './helpers.js';
-import { planFraming, trackExpr, fitEnable, analyzeFraming } from '../src/framing.js';
+import { planFraming, trackExpr, analyzeFraming } from '../src/framing.js';
 import { renderClip, probe } from '../src/media.js';
 
 const face = (cx, w = 0.08) => ({ cx, w, h: w * 1.6, score: 0.9 });
 const at = (t, ...faces) => ({ t, faces });
 
-test('la cámara sigue a la persona con suavidad y usa plano completo donde no hay nadie', () => {
+test('la cámara sigue a la persona con suavidad y, donde no hay nadie, se queda quieta a pantalla completa', () => {
   const samples = [at(0.3, face(0.3)), at(1, face(0.31)), at(1.6, face(0.33)), at(2.3, face(0.7)), at(3, face(0.72)),
     at(3.6, face(0.71)), at(4.3), at(5, face(0.7)), at(6.3), at(7), at(7.6), at(8.3)];
   const plan = planFraming({ samples, cuts: [6], dur: 9, srcW: 1920, srcH: 1080 });
-  assert.equal(plan.win, 0.45);
+  assert.equal(plan.win, 0.316); // ventana 9:16 de un video 16:9
   const [a, b] = plan.scenes;
   assert.equal(a.mode, 'track');
   assert.equal(a.keys[0][1], 0.3);
   // Un salto puntual no mueve la cámara; dos seguidos sí, en una panorámica corta.
   assert.equal(a.keys.length, 3);
   assert.ok(a.keys[2][1] > 0.65 && a.keys[2][0] - a.keys[1][0] < 0.61);
-  assert.deepEqual([b.mode, b.start, b.end], ['fit', 6, 9]);
-  assert.equal(fitEnable(plan.scenes), 'between(t,6,9)');
+  assert.deepEqual([b.mode, b.start, b.end, b.keys[0][1]], ['track', 6, 9, 0.5]);
   assert.match(trackExpr(plan.scenes), /^if\(lt\(t,/);
 });
 
-test('grupo que cabe: se centra en todos; video vertical o sin caras: plano completo', () => {
+test('grupo que cabe: se centra en todos; video vertical: sin recorte; sin caras: centro a pantalla completa', () => {
   const plan = planFraming({ samples: [at(0.3, face(0.4), face(0.56)), at(1, face(0.4), face(0.56))], cuts: [], dur: 2, srcW: 1920, srcH: 1080 });
   assert.equal(plan.scenes[0].keys[0][1], 0.48);
   assert.equal(planFraming({ samples: [at(0.3, face(0.5))], cuts: [], dur: 2, srcW: 1080, srcH: 1920 }), null);
-  assert.equal(planFraming({ samples: [at(0.3), at(1)], cuts: [], dur: 2, srcW: 1920, srcH: 1080 }), null);
+  assert.deepEqual(planFraming({ samples: [at(0.3), at(1)], cuts: [], dur: 2, srcW: 1920, srcH: 1080 }).scenes[0].keys, [[0, 0.5]]);
 });
 
 test('render "Seguir a la persona" con escenas mixtas y análisis real sin caras', async () => {
@@ -62,12 +61,12 @@ test('encuadra a quien habla e ignora las caras que no se mueven (carteles, foto
   assert.ok(planFraming({ samples: quiet, cuts: [], dur: 4, srcW: 1920, srcH: 1080 }).scenes[0].keys[0][1] < 0.45);
 });
 
-test('sin caras: sigue la zona con movimiento si está clara; si todo se mueve, plano completo', () => {
+test('sin caras: sigue la zona con movimiento si está clara; si todo se mueve, centro a pantalla completa', () => {
   const bins = (from, to) => Array.from({ length: 32 }, (_, i) => (i >= from && i < to ? 3 : 0.05));
   const moving = [0.5, 1.5, 2.5, 3.5].map((t) => ({ t, faces: [], motion: bins(24, 30) }));
   const plan = planFraming({ samples: moving, cuts: [], dur: 4, srcW: 1920, srcH: 1080 });
   assert.equal(plan.scenes[0].mode, 'track');
   assert.ok(plan.scenes[0].keys[0][1] > 0.7);
   const all = [0.5, 1.5, 2.5, 3.5].map((t) => ({ t, faces: [], motion: bins(0, 32) }));
-  assert.equal(planFraming({ samples: all, cuts: [], dur: 4, srcW: 1920, srcH: 1080 }), null);
+  assert.deepEqual(planFraming({ samples: all, cuts: [], dur: 4, srcW: 1920, srcH: 1080 }).scenes[0].keys, [[0, 0.5]]);
 });

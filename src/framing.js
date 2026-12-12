@@ -1,8 +1,8 @@
 // "Seguir a la persona": encuadra a quien habla (o a quien se mueve si no se ven caras) con una cámara virtual suave.
 import { Worker } from 'node:worker_threads';
 
-// Ventana del video original que se muestra al seguir a alguien: ancho = 0,8 × alto (no tan cerca como 9:16).
-export const TRACK_ASPECT = 0.8;
+// Ventana del video original que se muestra al seguir a alguien: vertical 9:16, a pantalla completa.
+export const TRACK_ASPECT = 9 / 16;
 
 export function analyzeFraming({ input, start, end, width, height, fps = 1, onProgress }) {
   return new Promise((resolve, reject) => {
@@ -112,7 +112,12 @@ export function planFraming({ samples, cuts, dur, srcW, srcH }) {
     const want = sc.map((s) => (useFaces ? (s.faces.length ? s : null) : motionTarget(sc, s, win) === null ? null : s));
     const pos = (s, cam) => (useFaces ? target(s.faces, cam, win) : motionTarget(sc, s, win));
     const first = sc.find((s, k) => want[k]);
-    if (!first || (!useFaces && want.filter(Boolean).length < sc.length * 0.5)) { scenes.push({ start: r3(a), end: r3(b), mode: 'fit', keys: [] }); continue; }
+    // Escena sin nadie a quien seguir: la cámara se queda quieta (donde estaba, o en el centro), siempre a pantalla completa.
+    if (!first || (!useFaces && want.filter(Boolean).length < sc.length * 0.5)) {
+      const hold = scenes.length && b - a < 2 ? scenes[scenes.length - 1].keys.at(-1)?.[1] ?? 0.5 : 0.5;
+      scenes.push({ start: r3(a), end: r3(b), mode: 'track', keys: [[r3(a), clamp(hold)]] });
+      continue;
+    }
     let cam = clamp(pos(first, null));
     const keys = [[r3(a), cam]];
     let away = 0, last = cam;
@@ -132,7 +137,7 @@ export function planFraming({ samples, cuts, dur, srcW, srcH }) {
     });
     scenes.push({ start: r3(a), end: r3(b), mode: 'track', keys });
   }
-  return scenes.some((s) => s.mode === 'track') ? { win: r3(win), scenes } : null;
+  return { win: r3(win), scenes };
 }
 
 // Expresión de ffmpeg (en función de t) con el centro de la cámara, en fracción del ancho.
@@ -151,9 +156,4 @@ export function trackExpr(scenes) {
     }
   }
   return segs.reverse().reduce((acc, s) => (acc === null ? s.v : `if(lt(t,${s.t1}),${s.v},${acc})`), null) ?? '0.5';
-}
-
-export function fitEnable(scenes) {
-  const fit = scenes.filter((s) => s.mode === 'fit');
-  return fit.length ? fit.map((s) => `between(t,${s.start},${s.end})`).join('+') : null;
 }

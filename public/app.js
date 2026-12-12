@@ -363,16 +363,16 @@ const STATUS = {
   queued: ['En cola', 'warn'], analyzing: ['Analizando', 'warn'], ready: ['Listo', 'ok'], error: ['Error', 'err'], live: ['● En directo', 'livechip'],
 };
 const LAYOUT_INFO = {
-  track: ['Seguir a quien habla', 'Encuadra a la persona que está hablando y la sigue. Sin caras, a quien se mueve.'],
-  fit: ['Plano completo', 'Casi toda la escena, centrada, sobre fondo desenfocado.'],
-  blur: ['Fondo desenfocado', 'El video entero, sin recortar, sobre su versión desenfocada.'],
-  crop: ['Recortar centro', 'Llena toda la pantalla con el centro del video (más cerca).'],
+  track: ['Seguir a quien habla', 'Pantalla completa. Encuadra a la persona que está hablando y la sigue.'],
+  fit: ['Plano completo', 'Casi toda la escena, con bandas desenfocadas arriba y abajo.'],
+  blur: ['Fondo desenfocado', 'El video entero, sin recortar, con bandas desenfocadas.'],
+  crop: ['Recortar centro', 'Pantalla completa con el centro del video, sin seguir a nadie.'],
 };
 const PRESETS = [
   ['Podcast', '🎙', { layout: 'track', captionStyle: 'karaoke', length: 'auto' }],
-  ['Tutorial', '📚', { layout: 'fit', captionStyle: 'limpio', length: 'long' }],
-  ['Gaming', '🎮', { layout: 'blur', captionStyle: 'gamer', length: 'short' }],
-  ['Noticias', '📰', { layout: 'fit', captionStyle: 'impacto', length: 'auto' }],
+  ['Tutorial', '📚', { layout: 'track', captionStyle: 'limpio', length: 'long' }],
+  ['Gaming', '🎮', { layout: 'crop', captionStyle: 'gamer', length: 'short' }],
+  ['Noticias', '📰', { layout: 'track', captionStyle: 'impacto', length: 'auto' }],
   ['Deportes', '⚽', { layout: 'track', captionStyle: 'bestia', length: 'short' }],
 ];
 
