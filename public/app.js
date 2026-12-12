@@ -877,7 +877,7 @@ async function viewProject(id) {
   if (busy || p.status === 'error') {
     view.innerHTML = head + (busy
       ? processingCard(p)
-      : `<div class="card"><p class="notice">${esc(p.statusDetail)}</p>${canRetryAI(p) ? '<button class="btn primary sm" id="reai">↻ Reintentar análisis</button>' : ''}</div>`);
+      : `<div class="card"><p class="notice">${esc(p.statusDetail)}</p>${p.live && !p.width ? '<button class="btn primary sm" id="reai">↻ Volver a conectar con el directo</button>' : canRetryAI(p) ? '<button class="btn primary sm" id="reai">↻ Reintentar análisis</button>' : ''}</div>`);
     bindDeleteProject(p);
     bindRetryAI(p);
     bindStopLive(p);
@@ -1004,7 +1004,7 @@ function bindRetryAI(p) {
   if (!b) return;
   b.onclick = async () => {
     b.disabled = true;
-    try { await api('POST', `/api/projects/${p.id}/reanalyze`); toast('Reanalizando el video…'); route(); } catch (e) { toast(e.message, true); b.disabled = false; }
+    try { await api('POST', `/api/projects/${p.id}/reanalyze`); toast(p.live && !p.width ? 'Conectando otra vez con el directo…' : 'Reanalizando el video…'); route(); } catch (e) { toast(e.message, true); b.disabled = false; }
   };
 }
 

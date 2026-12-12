@@ -48,7 +48,8 @@ function friendlyYtError(err) {
   if (/private video|Private video/i.test(line)) return 'El video es privado.';
   if (/Sign in to confirm your age|age/i.test(line)) return 'YouTube pide confirmar la edad para este video; no se puede descargar.';
   if (/members-only|Join this channel/i.test(line)) return 'El video es solo para miembros del canal.';
-  if (/Video unavailable|not available/i.test(line)) return 'El video no está disponible.';
+  if (/Requested format is not available|No video formats found/i.test(line)) return 'YouTube no ofreció ningún formato de video que se pueda grabar. Actualiza yt-dlp (en PowerShell: yt-dlp -U) y vuelve a intentarlo.';
+  if (/Video unavailable|This video is not available|is not available in your country/i.test(line)) return 'El video no está disponible.';
   if (/live event will begin|Premieres in/i.test(line)) return 'El directo todavía no ha empezado. Vuelve cuando esté en vivo.';
   if (/Sign in to confirm you.re not a bot/i.test(line)) return 'YouTube bloqueó la descarga temporalmente. Inténtalo más tarde o sube el archivo.';
   return line.replace(/^.*ERROR:\s*(\[[^\]]+\]\s*[\w-]+:\s*)?/, '').slice(0, 200);
@@ -79,11 +80,18 @@ export const LIVE_MINUTES = [5, 10, 15, 30, 60];
 export const LIVE_CHUNK_MINUTES = [3, 5, 10];
 
 // Dirección de la señal (HLS) del directo.
+// Señal del directo: una URL (video y audio juntos) o dos (video y audio por separado).
 export async function ytLiveSource(cfg, id) {
-  const urls = (await runYt(cfg, ['-g', '--no-playlist', '--no-warnings', '-f', 'b[height<=1080]/b', youtubeUrl(id)], { timeoutMs: 90e3 }))
-    .split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const urls = (await runYt(cfg, ['-g', '--no-playlist', '--no-warnings',
+    '-f', 'b[height<=1080]/bv*[height<=1080]+ba/b/bv*+ba/bv*', youtubeUrl(id)], { timeoutMs: 90e3 }))
+    .split(/\r?\n/).map((l) => l.trim()).filter((l) => /^https?:\/\//.test(l) || fs.existsSync(l));
   if (!urls.length) throw new Error('No se encontró la señal del directo.');
-  return urls[0];
+  return urls.slice(0, 2);
+}
+// Argumentos de entrada de ffmpeg para la señal del directo.
+function liveInputArgs(src) {
+  const urls = Array.isArray(src) ? src : [src];
+  return [...urls.flatMap((u) => ['-i', u]), '-map', '0:v:0', '-map', urls.length > 1 ? '1:a:0?' : '0:a:0?'];
 }
 
 // Clips en vivo: graba el directo sin cortes en tramos (chunk_000.mp4, chunk_001.mp4…). El primero dura `firstSec`
@@ -98,8 +106,7 @@ export function startLiveRecording(src, dir, { chunkSec, maxSec, firstSec = chun
   fs.mkdirSync(dir, { recursive: true });
   const listFile = path.join(dir, 'list.csv');
   const cuts = liveCuts(firstSec, chunkSec, maxSec);
-  const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', '-i', src, '-t', String(maxSec),
-    '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
+  const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', ...liveInputArgs(src), '-t', String(maxSec), '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
     '-f', 'segment', ...(cuts.length ? ['-segment_times', cuts.join(',')] : ['-segment_time', String(chunkSec)]),
     '-reset_timestamps', '1', '-segment_format', 'mp4',
     '-segment_list', listFile, '-segment_list_type', 'csv', path.join(dir, 'chunk_%03d.mp4')], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -127,11 +134,10 @@ export function startLiveRecording(src, dir, { chunkSec, maxSec, firstSec = chun
 }
 
 export async function ytRecordLive(cfg, id, out, seconds, { onProgress } = {}) {
-  const urls = [await ytLiveSource(cfg, id)];
+  const src = await ytLiveSource(cfg, id);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   await new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', '-i', urls[0], '-t', String(seconds),
-      '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-movflags', '+faststart', out], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', ...liveInputArgs(src), '-t', String(seconds), '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-movflags', '+faststart', out], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let err = '';
     p.stdout.on('data', (d) => {
       const m = String(d).match(/out_time_us=(\d+)/g);
