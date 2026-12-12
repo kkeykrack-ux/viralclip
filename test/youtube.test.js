@@ -145,3 +145,10 @@ test('clips en vivo: el directo se graba por tramos y cada tramo da sus clips mi
     assert.ok(!left.includes('live'), 'se borran los tramos al terminar');
   } finally { await live.close(); }
 });
+
+test('Clips en vivo: el primer tramo es corto y los demás del tamaño elegido', async () => {
+  const { liveCuts } = await import('../src/youtube.js');
+  assert.deepEqual(liveCuts(90, 180, 600), [90, 270, 450]);
+  assert.deepEqual(liveCuts(90, 300, 600), [90, 390]);
+  assert.deepEqual(liveCuts(90, 180, 60), []);
+});

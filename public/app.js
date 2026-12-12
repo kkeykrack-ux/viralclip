@@ -823,9 +823,10 @@ function processingCard(p) {
   const stage = /descargando/.test(d) ? 0 : p.status === 'queued' && !yt ? 1 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : yt && p.status === 'queued' ? 0 : 1;
   const rec = (d.match(/(\d+)%/) || [])[1];
   if (p.liveMode === 'stream') {
-    const stg = /conectando/.test(d) ? 0 : /primer tramo/.test(d) ? 1 : 2;
-    const html = processingSteps(p, stg, ['Conectando con el directo', `Grabando el primer tramo (${Math.round((p.liveChunk || 300) / 60)} min)`, 'Eligiendo los mejores momentos y generando los clips'],
-      'Cuando termine el primer tramo, los clips irán apareciendo aquí mientras el directo sigue. Puedes salir de esta página.');
+    const stg = /conectando|conectado|esperando la señal/.test(d) ? 0 : /primer tramo/.test(d) ? 1 : 2;
+    const first = Math.min(p.liveChunk || 300, 90);
+    const html = processingSteps(p, stg, ['Conectando con el directo', `Grabando el primer tramo (${first < 120 ? `${first} s` : `${Math.round(first / 60)} min`})`, 'Eligiendo los mejores momentos y generando los clips'],
+      'El primer clip llega unos 2-3 minutos después de empezar; luego, uno o dos clips nuevos por cada tramo mientras el directo sigue. Puedes salir de esta página.');
     return html.replace('<h3>Tu video se está procesando</h3>', '<h3><span class="live">● EN DIRECTO</span> Clips en vivo</h3>')
       .replace(/<li class="[^"]*">(Generar los clips automáticamente|Los clips se generan cuando tú elijas)<\/li>/, '')
       .replace('</ol>', '</ol><button class="btn sm" id="stoplive" style="justify-self:start">■ Detener directo</button>');

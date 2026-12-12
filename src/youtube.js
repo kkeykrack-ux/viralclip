@@ -86,16 +86,28 @@ export async function ytLiveSource(cfg, id) {
   return urls[0];
 }
 
-// Clips en vivo: graba el directo sin cortes en tramos de `chunkSec` (chunk_000.mp4, chunk_001.mp4…).
-// Cada tramo terminado se apunta en list.csv. stop() termina la grabación limpiamente (cierra el último tramo).
-export function startLiveRecording(src, dir, { chunkSec, maxSec }) {
+// Clips en vivo: graba el directo sin cortes en tramos (chunk_000.mp4, chunk_001.mp4…). El primero dura `firstSec`
+// (corto, para que el primer clip llegue pronto) y los demás `chunkSec`. Cada tramo terminado se apunta en list.csv.
+// stop() termina la grabación limpiamente (cierra el último tramo). recorded() = segundos grabados hasta ahora.
+export function liveCuts(firstSec, chunkSec, maxSec) {
+  const cuts = [];
+  for (let t = firstSec; t < maxSec && cuts.length < 2000; t += chunkSec) cuts.push(t);
+  return cuts;
+}
+export function startLiveRecording(src, dir, { chunkSec, maxSec, firstSec = chunkSec }) {
   fs.mkdirSync(dir, { recursive: true });
   const listFile = path.join(dir, 'list.csv');
-  const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-i', src, '-t', String(maxSec),
+  const cuts = liveCuts(firstSec, chunkSec, maxSec);
+  const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', '-i', src, '-t', String(maxSec),
     '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
-    '-f', 'segment', '-segment_time', String(chunkSec), '-reset_timestamps', '1', '-segment_format', 'mp4',
-    '-segment_list', listFile, '-segment_list_type', 'csv', path.join(dir, 'chunk_%03d.mp4')], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
-  let err = '', stopping = false;
+    '-f', 'segment', ...(cuts.length ? ['-segment_times', cuts.join(',')] : ['-segment_time', String(chunkSec)]),
+    '-reset_timestamps', '1', '-segment_format', 'mp4',
+    '-segment_list', listFile, '-segment_list_type', 'csv', path.join(dir, 'chunk_%03d.mp4')], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let err = '', stopping = false, recorded = 0;
+  p.stdout.on('data', (d) => {
+    const m = String(d).match(/out_time_us=(\d+)/g);
+    if (m) recorded = Math.max(recorded, Number(m[m.length - 1].split('=')[1]) / 1e6 || 0);
+  });
   p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
   const done = new Promise((resolve) => {
     p.on('error', (e) => resolve({ ok: false, error: e.message }));
@@ -111,7 +123,7 @@ export function startLiveRecording(src, dir, { chunkSec, maxSec }) {
   const chunks = () => {
     try { return fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((l) => l.split(',')[0]).filter(Boolean).map((f) => path.join(dir, f)); } catch { return []; }
   };
-  return { done, stop, chunks };
+  return { done, stop, chunks, cuts, recorded: () => recorded };
 }
 
 export async function ytRecordLive(cfg, id, out, seconds, { onProgress } = {}) {

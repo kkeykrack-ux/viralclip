@@ -14,6 +14,7 @@ export function projectDir(cfg, userId, projectId) {
   return path.join(cfg.storageDir, userId, projectId);
 }
 
+const LIVE_FIRST_SEC = 90;
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // Máximo de momentos sugeridos por video.
@@ -260,23 +261,40 @@ export class JobQueue {
     let rec;
     try {
       const src = await ytLiveSource(this.cfg, youtubeId(p.source_url));
-      rec = startLiveRecording(src, cdir, { chunkSec, maxSec: p.live_sec });
+      // El primer tramo es corto (máx. 90 s) para que el primer clip llegue enseguida.
+      rec = startLiveRecording(src, cdir, { chunkSec, maxSec: p.live_sec, firstSec: Math.min(chunkSec, LIVE_FIRST_SEC) });
     } catch (e) {
       db.prepare("UPDATE projects SET status='error', status_detail=? WHERE id=?").run(`No se pudo conectar con el directo: ${e.message}`.slice(0, 500), projectId);
       return;
     }
     this.lives.set(projectId, rec);
-    set(`En directo · grabando el primer tramo (${mmss(chunkSec)})…`);
-    let ended = null;
+    const startedAt = Date.now();
+    let ended = null, busy = false;
     rec.done.then((r) => { ended = r; });
-    const watch = setInterval(() => { if (this.stopped || get()?.live_stop) rec.stop(); }, 2000);
     const ctx = { done: 0, offset: 0, files: [], notes: new Set(), method: null };
+    // Mientras graba, muestra cuánto lleva el tramo actual (así se ve que avanza).
+    const progress = () => {
+      const r = rec.recorded(), cuts = rec.cuts;
+      if (r <= 0) {
+        const wait = (Date.now() - startedAt) / 1000;
+        return set(wait > 60 ? 'En directo · esperando la señal del directo (aún no llega video)…' : 'En directo · conectado, empezando a grabar…');
+      }
+      const i = cuts.filter((c) => c <= r).length, from = cuts[i - 1] || 0, to = cuts[i];
+      const clips = db.prepare('SELECT COUNT(*) n FROM clips WHERE project_id=?').get(projectId).n;
+      set(`En directo · grabando ${i === 0 ? 'el primer tramo' : `el tramo ${i + 1}`} · ${mmss(r - from)}${to ? ` de ${mmss(to - from)}` : ''}${clips ? ` · ${clips} clips` : ''}`);
+    };
+    progress();
+    const watch = setInterval(() => {
+      if (this.stopped || get()?.live_stop) rec.stop();
+      if (!busy && !ended && get()?.status === 'live') progress();
+    }, 2000);
     try {
       for (;;) {
         if (!get()) { rec.stop(); return; } // proyecto borrado
         const list = rec.chunks();
         if (list.length > ctx.done) {
-          await this.#liveChunk(projectId, list[ctx.done], ctx, chunkSec);
+          busy = true;
+          try { await this.#liveChunk(projectId, list[ctx.done], ctx, chunkSec); } finally { busy = false; }
           ctx.done++;
           continue;
         }
@@ -394,7 +412,7 @@ export class JobQueue {
     pick.forEach((id) => q.run(id));
     pick.forEach((id) => this.push('render', id));
     const total = db.prepare('SELECT COUNT(*) n FROM clips WHERE project_id=?').get(projectId).n;
-    set(`En directo · ${mmss(ctx.offset)} grabados · ${total} clips · próximo tramo en ~${mmss(chunkSec)}`);
+    set(`En directo · ${mmss(ctx.offset)} grabados · ${total} clips`);
   }
 
   // Genera sin esperar al usuario los momentos sugeridos, del mejor al peor, hasta el máximo del plan.
