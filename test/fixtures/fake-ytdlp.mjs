@@ -4,11 +4,15 @@ const args = process.argv.slice(2);
 const url = args[args.length - 1];
 if (args.includes('--version')) { console.log('2026.12.06'); process.exit(0); }
 if (/v=privado/.test(url)) { console.error('ERROR: [youtube] privado: Private video. Sign in if you\'ve been granted access'); process.exit(1); }
-const long = /v=largo/.test(url);
+const long = /v=largo/.test(url), live = /v=endirecto/.test(url), soon = /v=proximo/.test(url);
 if (args.includes('--dump-single-json')) {
-  console.log(JSON.stringify({ title: long ? 'Charla eterna' : 'Entrevista en YouTube', duration: long ? 7200 : 90, channel: 'Canal de prueba', live_status: 'not_live' }));
+  if (live) console.log(JSON.stringify({ title: 'Partido en vivo', is_live: true, live_status: 'is_live', channel: 'Canal de prueba' }));
+  else if (soon) console.log(JSON.stringify({ title: 'Directo de mañana', is_live: false, live_status: 'is_upcoming' }));
+  else console.log(JSON.stringify({ title: long ? 'Charla eterna' : 'Entrevista en YouTube', duration: long ? 7200 : 90, channel: 'Canal de prueba', live_status: 'not_live' }));
   process.exit(0);
 }
+// -g: dirección de la señal del directo (aquí, un archivo local que ffmpeg lee como si fuera la emisión).
+if (args.includes('-g')) { console.log(process.env.FAKE_YT_SOURCE); process.exit(0); }
 const out = args[args.indexOf('-o') + 1].replace('%(ext)s', 'mp4');
 for (const p of [10, 55.5, 100]) console.log(`[download] ${p}% of 10.00MiB at 1.00MiB/s ETA 00:01`);
 fs.copyFileSync(process.env.FAKE_YT_SOURCE, out);

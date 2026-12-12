@@ -684,3 +684,8 @@ body.app .gvid .dur, body.app .gstate { color: #fff; }
 body.app .gstate.idle { color: #d4d7e3; }
 .newrow .btn { white-space: nowrap; }
 @media (max-width: 600px) { .newrow .btn { padding: 0 14px; } }
+
+/* Directos */
+.live { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; margin-right: 6px; border-radius: 6px; background: #ff0033; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .04em; vertical-align: 2px; animation: livepulse 1.6s ease-in-out infinite; }
+.livesec { border-color: #ffc2cc; background: linear-gradient(180deg, #fff5f7, #fff); }
+@keyframes livepulse { 50% { opacity: .6; } }

@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const bin = (cfg) => cfg.ytdlpPath || 'yt-dlp';
 
-// Solo enlaces de YouTube (videos, shorts y directos ya terminados).
+// Solo enlaces de YouTube (videos, shorts y directos, terminados o en curso).
 export function youtubeId(raw) {
   let u;
   try { u = new URL(String(raw || '').trim()); } catch { return null; }
@@ -49,7 +49,7 @@ function friendlyYtError(err) {
   if (/Sign in to confirm your age|age/i.test(line)) return 'YouTube pide confirmar la edad para este video; no se puede descargar.';
   if (/members-only|Join this channel/i.test(line)) return 'El video es solo para miembros del canal.';
   if (/Video unavailable|not available/i.test(line)) return 'El video no está disponible.';
-  if (/live event will begin|is live/i.test(line)) return 'Es un directo en curso; espera a que termine.';
+  if (/live event will begin|Premieres in/i.test(line)) return 'El directo todavía no ha empezado. Vuelve cuando esté en vivo.';
   if (/Sign in to confirm you.re not a bot/i.test(line)) return 'YouTube bloqueó la descarga temporalmente. Inténtalo más tarde o sube el archivo.';
   return line.replace(/^.*ERROR:\s*(\[[^\]]+\]\s*[\w-]+:\s*)?/, '').slice(0, 200);
 }
@@ -66,11 +66,40 @@ export async function ytInfo(cfg, id) {
   const out = await runYt(cfg, ['--dump-single-json', '--no-playlist', '--no-warnings', '--skip-download', youtubeUrl(id)], { timeoutMs: 90e3 });
   let j;
   try { j = JSON.parse(out); } catch { throw new Error('No se pudo leer la información del video.'); }
-  if (j.is_live || j.live_status === 'is_live' || j.live_status === 'is_upcoming') throw new Error('Es un directo en curso; espera a que termine.');
+  if (j.live_status === 'is_upcoming') throw new Error('El directo todavía no ha empezado. Vuelve cuando esté en vivo.');
+  const live = Boolean(j.is_live || j.live_status === 'is_live');
   return {
-    id, title: String(j.title || 'Video de YouTube').slice(0, 120), duration: Number(j.duration) || 0,
+    id, title: String(j.title || 'Video de YouTube').slice(0, 120), duration: live ? 0 : Number(j.duration) || 0, live,
     channel: j.channel || j.uploader || null, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
   };
+}
+
+// Directo en curso: graba desde ahora durante `seconds` segundos (o hasta que termine el directo) con ffmpeg.
+export const LIVE_MINUTES = [5, 10, 15, 30, 60];
+export async function ytRecordLive(cfg, id, out, seconds, { onProgress } = {}) {
+  const urls = (await runYt(cfg, ['-g', '--no-playlist', '--no-warnings', '-f', 'b[height<=1080]/b', youtubeUrl(id)], { timeoutMs: 90e3 }))
+    .split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!urls.length) throw new Error('No se encontró la señal del directo.');
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  await new Promise((resolve, reject) => {
+    const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', '-i', urls[0], '-t', String(seconds),
+      '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-movflags', '+faststart', out], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let err = '';
+    p.stdout.on('data', (d) => {
+      const m = String(d).match(/out_time_us=(\d+)/g);
+      if (m && onProgress) onProgress(Math.min(seconds, Number(m[m.length - 1].split('=')[1]) / 1e6));
+    });
+    p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+    const t = setTimeout(() => p.kill('SIGKILL'), (seconds + 600) * 1000);
+    p.on('error', (e) => { clearTimeout(t); reject(e); });
+    // Si el directo termina antes, ffmpeg sale bien con lo grabado hasta entonces.
+    p.on('close', (code) => {
+      clearTimeout(t);
+      if (code === 0 || (fs.existsSync(out) && fs.statSync(out).size > 100e3)) resolve();
+      else reject(new Error(`no se pudo grabar el directo (${err.split('\n').filter(Boolean).pop() || `código ${code}`})`));
+    });
+  });
+  return out;
 }
 
 // Descarga en MP4 (hasta 1080p) dentro de dir y devuelve la ruta del archivo.

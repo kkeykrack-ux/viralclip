@@ -69,3 +69,36 @@ test('enlaces no válidos, videos privados o demasiado largos dan un mensaje cla
   assert.match(long.body.error, /120 min/);
   assert.equal((await c.get('/api/me')).body.user.usage.videos, 0, 'los intentos fallidos no gastan cupo');
 });
+
+test('un directo en curso se graba los minutos elegidos y queda listo', async () => {
+  const c = client(ctx.base);
+  await c.register('live@example.com');
+  const info = await c.post('/api/youtube/info', { url: 'https://www.youtube.com/live/endirecto1' });
+  assert.equal(info.status, 200, JSON.stringify(info.body));
+  assert.equal(info.body.video.live, true);
+  assert.deepEqual((await c.get('/api/config')).body.liveMinutes, [5, 10, 15, 30, 60]);
+
+  const sinMin = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirecto1' });
+  assert.equal(sinMin.status, 400);
+  assert.match(sinMin.body.error, /minutos/);
+  const tanto = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirecto1', liveMinutes: 30 });
+  assert.equal(tanto.status, 413, 'el plan Gratis graba hasta 10 min');
+
+  const r = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirecto1', liveMinutes: 5, length: 'short' });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.project.live, true);
+  assert.equal(r.body.project.duration, 300);
+  assert.match(r.body.project.statusDetail, /Grabando el directo/);
+  const done = await waitFor(async () => {
+    const x = await c.get(`/api/projects/${r.body.project.id}`);
+    return ['ready', 'error'].includes(x.body.project.status) && x.body;
+  });
+  assert.equal(done.project.status, 'ready', done.project.statusDetail);
+  // La «emisión» de prueba termina a los 90 s: se queda lo grabado hasta entonces.
+  assert.ok(Math.abs(done.project.duration - 90) < 2, `duración ${done.project.duration}`);
+  assert.ok(done.clips.length >= 1);
+
+  const soon = await c.post('/api/youtube/info', { url: 'https://www.youtube.com/watch?v=proximo12' });
+  assert.equal(soon.status, 400);
+  assert.match(soon.body.error, /todavía no ha empezado/);
+});
