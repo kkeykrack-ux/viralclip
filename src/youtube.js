@@ -94,9 +94,9 @@ function liveInputArgs(src) {
   return [...urls.flatMap((u) => ['-i', u]), '-map', '0:v:0', '-map', urls.length > 1 ? '1:a:0?' : '0:a:0?'];
 }
 
-// Clips en vivo: graba el directo sin cortes en tramos (chunk_000.mp4, chunk_001.mp4…). El primero dura `firstSec`
-// (corto, para que el primer clip llegue pronto) y los demás `chunkSec`. Cada tramo terminado se apunta en list.csv.
-// stop() termina la grabación limpiamente (cierra el último tramo). recorded() = segundos grabados hasta ahora.
+// Clips en vivo: graba el directo de forma continua en un único archivo (full.ts), sin cortarlo, para que el audio
+// y el video nunca se desfasen. Los tramos son solo marcas de tiempo (`cuts`): el primero llega en `firstSec`
+// (corto, para que el primer clip salga pronto) y los demás cada `chunkSec`. recorded() = segundos grabados.
 export function liveCuts(firstSec, chunkSec, maxSec) {
   const cuts = [];
   for (let t = firstSec; t < maxSec && cuts.length < 2000; t += chunkSec) cuts.push(t);
@@ -104,12 +104,9 @@ export function liveCuts(firstSec, chunkSec, maxSec) {
 }
 export function startLiveRecording(src, dir, { chunkSec, maxSec, firstSec = chunkSec }) {
   fs.mkdirSync(dir, { recursive: true });
-  const listFile = path.join(dir, 'list.csv');
-  const cuts = liveCuts(firstSec, chunkSec, maxSec);
-  const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', ...liveInputArgs(src), '-t', String(maxSec), '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
-    '-f', 'segment', ...(cuts.length ? ['-segment_times', cuts.join(',')] : ['-segment_time', String(chunkSec)]),
-    '-reset_timestamps', '1', '-segment_format', 'mp4',
-    '-segment_list', listFile, '-segment_list_type', 'csv', path.join(dir, 'chunk_%03d.mp4')], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const file = path.join(dir, 'full.ts');
+  const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', ...liveInputArgs(src), '-t', String(maxSec),
+    '-c', 'copy', '-f', 'mpegts', '-flush_packets', '1', file], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let err = '', stopping = false, recorded = 0;
   p.stdout.on('data', (d) => {
     const m = String(d).match(/out_time_us=(\d+)/g);
@@ -126,11 +123,7 @@ export function startLiveRecording(src, dir, { chunkSec, maxSec, firstSec = chun
     try { p.stdin.write('q'); p.stdin.end(); } catch { /* ya terminó */ }
     setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* ya terminó */ } }, 20e3).unref();
   };
-  // Tramos ya cerrados, en orden.
-  const chunks = () => {
-    try { return fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((l) => l.split(',')[0]).filter(Boolean).map((f) => path.join(dir, f)); } catch { return []; }
-  };
-  return { done, stop, chunks, cuts, recorded: () => recorded };
+  return { done, stop, file, cuts: liveCuts(firstSec, chunkSec, maxSec), recorded: () => recorded };
 }
 
 export async function ytRecordLive(cfg, id, out, seconds, { onProgress } = {}) {

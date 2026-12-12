@@ -85,8 +85,9 @@ function renderNav() {
   const r = location.hash.split('?')[0];
   const on = (h) => (r === h ? ' class="on"' : '');
   $('#nav').innerHTML = state.user
-    ? `${state.user.isAdmin ? `<a href="#/admin"${on('#/admin')}>Admin</a>` : ''}<a href="#/panel"${on('#/panel')}>Inicio</a><a href="#/proyectos"${on('#/proyectos')}>Proyectos</a><a href="#/planes"${on('#/planes')}>Planes</a><a href="#/cuenta"${on('#/cuenta')}>Cuenta</a>`
+    ? `<a href="#/panel"${on('#/panel')}>Inicio</a><a href="#/proyectos"${on('#/proyectos')}>Proyectos</a><a href="#/estilos"${on('#/estilos')}>Subtítulos</a><a href="#/planes"${on('#/planes')}>Planes</a><a href="#/cuenta"${on('#/cuenta')}>Cuenta</a>${state.user.isAdmin ? `<a href="#/admin"${on('#/admin')}>Admin</a>` : ''}`
     : `<a href="#/planes"${on('#/planes')}>Planes</a><a href="#/entrar"${on('#/entrar')}>Entrar</a><a class="btn primary sm" href="#/registro">Empezar gratis</a>`;
+  $('#nav .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
 // Menú lateral de la cuenta (computadora). En el teléfono se usa la barra superior.
@@ -154,7 +155,7 @@ const DEMO_CLIPS = [
 ];
 const DEMO_TABS = [
   ['clips', 'Clips con IA'],
-  ['track', 'Seguir a la persona'],
+  ['track', 'Seguir a quien habla'],
   ['subs', 'Subtítulos'],
 ];
 
@@ -362,7 +363,7 @@ const STATUS = {
   queued: ['En cola', 'warn'], analyzing: ['Analizando', 'warn'], ready: ['Listo', 'ok'], error: ['Error', 'err'], live: ['● En directo', 'livechip'],
 };
 const LAYOUT_INFO = {
-  track: ['Seguir a la persona', 'Detecta las caras y las mantiene en el centro. Sin personas, plano completo.'],
+  track: ['Seguir a quien habla', 'Encuadra a la persona que está hablando y la sigue. Sin caras, a quien se mueve.'],
   fit: ['Plano completo', 'Casi toda la escena, centrada, sobre fondo desenfocado.'],
   blur: ['Fondo desenfocado', 'El video entero, sin recortar, sobre su versión desenfocada.'],
   crop: ['Recortar centro', 'Llena toda la pantalla con el centro del video (más cerca).'],
@@ -902,7 +903,7 @@ async function viewProject(id) {
       if (el) el.replaceWith(tmp.firstElementChild); else gal.append(tmp.firstElementChild);
     });
     gal.querySelectorAll('.gclip').forEach((el) => { if (!clips.some((c) => c.id === el.dataset.id)) el.remove(); });
-    $('#gcount').textContent = `${clips.length} clips · ordenados por potencial`;
+    $('#gcount').textContent = `${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} · ordenados por potencial`;
     const lb = $('#livebar');
     if (lb && liveNow) { lb.outerHTML = liveBar(p); bindStopLive(p); }
     else if (lb) { lb.remove(); toast('El directo terminó. Ya tienes todos los clips.'); route(); return; }
@@ -923,7 +924,7 @@ async function viewProject(id) {
     view.innerHTML = head + (liveNow ? liveBar(p) : '') + `
     ${!liveNow && (p.statusDetail || canRetryAI(p)) ? `<div class="notice info retry">${p.statusDetail ? `<span>${esc(p.statusDetail)}</span>` : '<span>Estos momentos se eligieron por análisis de audio.</span>'}${canRetryAI(p) ? '<button class="btn sm" id="reai">✦ Reintentar con IA</button>' : ''}</div>` : ''}
     <div class="viewbar"><div class="seg" id="vmode"><button data-v="grid">▦ Galería</button><button data-v="list">✂ Editar</button></div>
-      <span class="small muted" id="gcount">${clips.length} clips · ordenados por potencial</span><span style="flex:1"></span><span id="zipbox"></span></div>
+      <span class="small muted" id="gcount">${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} · ordenados por potencial</span><span style="flex:1"></span><span id="zipbox"></span></div>
     <div class="gallery" id="gallery">${clips.length ? sorted.map((c, i) => galleryCard(c, p, i)).join('') : '<div class="card empty">No hay momentos todavía.</div>'}</div>
     <div class="workspace" id="workspace">
       <div class="player card">
@@ -1073,7 +1074,7 @@ function clipCard(c, p) {
     </div>
     <div class="opts">
       <div><label>Formato vertical</label><select name="layout" ${working ? 'disabled' : ''}>
-        <option value="track" ${c.layout === 'track' ? 'selected' : ''}>Seguir a la persona (recomendado)</option>
+        <option value="track" ${c.layout === 'track' ? 'selected' : ''}>Seguir a quien habla</option>
         <option value="fit" ${c.layout === 'fit' ? 'selected' : ''}>Plano completo</option>
         <option value="crop" ${c.layout === 'crop' ? 'selected' : ''}>Recortar centro (muy cerca)</option>
         <option value="blur" ${c.layout === 'blur' ? 'selected' : ''}>Fondo desenfocado</option></select></div>
@@ -1317,8 +1318,8 @@ async function viewAdmin() {
     <div class="actions" style="margin-bottom:16px">${svc(d.services.transcription, `Transcripción${d.services.transcriptionProvider ? ` (${esc(d.services.transcriptionProvider)})` : ''}`)}${svc(d.services.momentsAI, `IA momentos${d.services.aiProvider ? ` (${esc(d.services.aiProvider)})` : ''}`)}${svc(d.services.paypal, 'PayPal')}${svc(d.services.mail, 'Correo')}</div>
     <div class="kpis">
       ${kpi('Ingreso mensual recurrente (estimado)', `US$${d.mrrUsd.toFixed(2)}`, `${d.activeSubscriptions.monthly} mensuales · ${d.activeSubscriptions.yearly} anuales`)}
-      ${kpi('Usuarios', d.users, `${d.newUsers7d} nuevos en 7 días · ${d.proUsers} Pro`)}
-      ${kpi('Videos este mes', d.videosThisMonth, `${d.clipsRendered} clips generados en total`)}
+      ${kpi('Usuarios', d.users, `${d.newUsers7d} ${d.newUsers7d === 1 ? 'nuevo' : 'nuevos'} en 7 días · ${d.proUsers} Pro`)}
+      ${kpi('Videos este mes', d.videosThisMonth, `${d.clipsRendered} ${d.clipsRendered === 1 ? 'clip generado' : 'clips generados'} en total`)}
       ${kpi('En proceso', d.queue.analyzing + d.queue.rendering, `${d.queue.analyzing} análisis · ${d.queue.rendering} renders`)}
       ${kpi('Almacenamiento', fmtMB(d.storageBytes))}
     </div>
@@ -1388,7 +1389,7 @@ async function route() {
 (async function init() {
   $('#year').textContent = new Date().getFullYear();
   state.config = await api('GET', '/api/config');
-  try { state.user = (await api('GET', '/api/me')).user; } catch { state.user = null; }
+  try { state.user = (await api('GET', '/api/session')).user; } catch { state.user = null; }
   window.addEventListener('hashchange', route);
   route();
 })();

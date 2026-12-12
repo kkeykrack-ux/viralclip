@@ -2,7 +2,7 @@
 // los trabajos pendientes se vuelven a encolar.
 import fs from 'node:fs';
 import path from 'node:path';
-import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip, concatFiles } from './media.js';
+import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip, remuxFile } from './media.js';
 import { transcribe, selectMoments, NotConfiguredError, friendlyAiError } from './ai.js';
 import { PLANS, userPlan } from './plans.js';
 import { analyzeFraming, planFraming } from './framing.js';
@@ -271,9 +271,9 @@ export class JobQueue {
     }
     this.lives.set(projectId, rec);
     const startedAt = Date.now();
-    let ended = null, busy = false;
+    let ended = null, busy = false, fails = 0;
     rec.done.then((r) => { ended = r; });
-    const ctx = { done: 0, offset: 0, files: [], notes: new Set(), method: null };
+    const ctx = { done: 0, offset: 0, notes: new Set(), method: null };
     // Mientras graba, muestra cuánto lleva el tramo actual (así se ve que avanza).
     const progress = () => {
       const r = rec.recorded(), cuts = rec.cuts;
@@ -283,7 +283,7 @@ export class JobQueue {
       }
       const i = cuts.filter((c) => c <= r).length, from = cuts[i - 1] || 0, to = cuts[i];
       const clips = db.prepare('SELECT COUNT(*) n FROM clips WHERE project_id=?').get(projectId).n;
-      set(`En directo · grabando ${i === 0 ? 'el primer tramo' : `el tramo ${i + 1}`} · ${mmss(r - from)}${to ? ` de ${mmss(to - from)}` : ''}${clips ? ` · ${clips} clips` : ''}`);
+      set(`En directo · grabando ${i === 0 ? 'el primer tramo' : `el tramo ${i + 1}`} · ${mmss(r - from)}${to ? ` de ${mmss(to - from)}` : ''}${clips ? ` · ${clips} ${clips === 1 ? 'clip' : 'clips'}` : ''}`);
     };
     progress();
     const watch = setInterval(() => {
@@ -293,20 +293,25 @@ export class JobQueue {
     try {
       for (;;) {
         if (!get()) { rec.stop(); return; } // proyecto borrado
-        const list = rec.chunks();
-        if (list.length > ctx.done) {
+        // Un tramo está listo cuando la grabación lo ha pasado (con 3 s de margen) o cuando el directo terminó.
+        const cut = rec.cuts.find((c) => c > ctx.offset + 1);
+        const total = rec.recorded();
+        const ready = ended ? total > ctx.offset + 1 : cut !== undefined && total >= cut + 3;
+        if (ready) {
           busy = true;
-          try { await this.#liveChunk(projectId, list[ctx.done], ctx, chunkSec); } finally { busy = false; }
-          ctx.done++;
+          const before = ctx.offset;
+          try { await this.#liveChunk(projectId, rec.file, ctx, cut !== undefined && cut < total - 1 ? cut : Infinity); } finally { busy = false; }
+          if (ctx.offset <= before) { // no avanzó (archivo aún ilegible): espera y, si se repite mucho, termina
+            if (++fails > 5) { rec.stop(); break; }
+            await new Promise((r) => setTimeout(r, 5000));
+          }
           continue;
         }
-        if (ended) {
-          if (rec.chunks().length > ctx.done) continue;
-          break;
-        }
+        if (ended) break;
         await new Promise((r) => setTimeout(r, 1500));
       }
     } finally { clearInterval(watch); }
+    if (!ended) { rec.stop(); await rec.done; }
     p = get();
     if (!p) return;
     if (!ctx.done || !p.video_path) {
@@ -314,7 +319,7 @@ export class JobQueue {
     } else {
       const n = db.prepare('SELECT COUNT(*) n FROM clips WHERE project_id=?').get(projectId).n;
       db.prepare("UPDATE projects SET status='ready', status_detail=?, detection_method=? WHERE id=?")
-        .run([`Directo terminado: ${mmss(ctx.offset)} grabados y ${n} clips.`, ...ctx.notes].join(' '), ctx.method || 'audio', projectId);
+        .run([`Directo terminado: ${mmss(ctx.offset)} grabados y ${n} ${n === 1 ? 'clip' : 'clips'}.`, ...ctx.notes].join(' '), ctx.method || 'audio', projectId);
     }
     // Limpieza: tramos y versiones anteriores del video completo.
     for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
@@ -324,7 +329,7 @@ export class JobQueue {
   }
 
   // Un tramo del directo: lo añade al video completo, lo transcribe, elige sus mejores momentos y los genera.
-  async #liveChunk(projectId, file, ctx, chunkSec) {
+  async #liveChunk(projectId, file, ctx, until) {
     const db = this.db;
     let p = db.prepare('SELECT * FROM projects WHERE id=?').get(projectId);
     if (!p) return;
@@ -332,23 +337,29 @@ export class JobQueue {
     const plan = userPlan(user);
     const dir = projectDir(this.cfg, p.user_id, p.id);
     const set = (detail) => db.prepare("UPDATE projects SET status=CASE WHEN status='live' THEN 'live' ELSE status END, status_detail=? WHERE id=?").run(detail, projectId);
-    let info;
-    try { info = await probe(file); } catch { return; } // tramo vacío o dañado
-    const offset = ctx.offset, dur = info.duration, n = ctx.done + 1;
-    ctx.files.push(file);
-    ctx.offset += dur;
+    const n = ctx.done + 1;
+    ctx.done = n;
     const tag = `En directo · tramo ${n}`;
 
-    // Video completo hasta ahora (una versión nueva por tramo: los clips que se están generando siguen usando la anterior).
-    set(`${tag}: uniendo el video…`);
+    // Video completo hasta ahora, copiado de la grabación continua (una versión nueva por tramo: los clips que se
+    // están generando siguen usando la anterior). Audio y video quedan exactamente como en el directo.
+    set(`${tag}: preparando el video…`);
     const full = path.join(dir, `source-${n}.mp4`);
-    await concatFiles(ctx.files, full);
+    try {
+      await remuxFile(file, full);
+    } catch (e) {
+      console.warn(`[directo ${projectId}] no se pudo preparar el tramo ${n}: ${e.message}`);
+      return; // se reintenta con el siguiente tramo (el rango no avanza)
+    }
     const whole = await probe(full);
+    const offset = ctx.offset, end = Math.min(until, whole.duration), dur = Math.max(0, end - offset);
+    ctx.offset = end;
     if (n === 1) await thumbnail(full, path.join(dir, 'thumb.jpg'), Math.min(3, whole.duration / 3)).catch(() => {});
     const prev = p.video_path;
     db.prepare('UPDATE projects SET video_path=?, thumb_path=COALESCE(thumb_path, ?), duration=?, width=?, height=?, size_bytes=? WHERE id=?')
       .run(full, fs.existsSync(path.join(dir, 'thumb.jpg')) ? path.join(dir, 'thumb.jpg') : null, whole.duration, whole.width, whole.height, fs.statSync(full).size, projectId);
     if (prev && prev !== full) setTimeout(() => { try { fs.rmSync(prev, { force: true }); } catch { /* aún en uso */ } }, 10 * 60e3).unref();
+    const info = whole;
     if (dur < 15) return; // final muy corto: se guarda en el video, pero no da para un clip
 
     const st = projectSettings(p);
@@ -361,7 +372,7 @@ export class JobQueue {
       if (info.hasAudio) {
         try {
           set(`${tag}: transcribiendo…`);
-          tr = await transcribe(this.cfg, file, dur, work);
+          tr = await transcribe(this.cfg, full, dur, work, undefined, { start: offset });
           const all = p.transcript_json ? JSON.parse(p.transcript_json) : { segments: [], words: [] };
           const sh = (x) => ({ ...x, start: +(x.start + offset).toFixed(2), end: +(x.end + offset).toFixed(2) });
           all.segments = [...(all.segments || []), ...tr.segments.map(sh)];
@@ -382,7 +393,7 @@ export class JobQueue {
         }
         if (!moments?.length) {
           set(`${tag}: analizando la intensidad del audio…`);
-          moments = momentsFromAudio(await audioEnergy(file, 0.5), dur, { count, clipLen: Math.min(lengths.min, Math.max(10, dur - 2)), win: 0.5 });
+          moments = momentsFromAudio(await audioEnergy(full, 0.5, { start: offset, duration: dur }), dur, { count, clipLen: Math.min(lengths.min, Math.max(10, dur - 2)), win: 0.5 });
           method = 'audio';
         }
       } else {
@@ -401,7 +412,9 @@ export class JobQueue {
       for (const m of moments) {
         const id = newId();
         ids.push([id, m.score ?? 0]);
-        ins.run(id, projectId, p.user_id, m.title, m.reason, m.score, +(m.start + offset).toFixed(2), +(m.end + offset).toFixed(2), method,
+        // Sin IA, el título dice en qué minuto del directo está el momento (no «Video completo» ni el número del tramo).
+        const title = method === 'ai' ? m.title : `Momento del directo (${mmss(m.start + offset)})`;
+        ins.run(id, projectId, p.user_id, title, m.reason, m.score, +(m.start + offset).toFixed(2), +(m.end + offset).toFixed(2), method,
           st.subtitles && tr?.words.length ? 1 : 0, Date.now(),
           m.hook || m.category || m.breakdown ? JSON.stringify({ hook: m.hook, category: m.category, breakdown: m.breakdown }) : null,
           st.layout, st.captionStyle, st.captionPos);
@@ -414,7 +427,7 @@ export class JobQueue {
     pick.forEach((id) => q.run(id));
     pick.forEach((id) => this.push('render', id));
     const total = db.prepare('SELECT COUNT(*) n FROM clips WHERE project_id=?').get(projectId).n;
-    set(`En directo · ${mmss(ctx.offset)} grabados · ${total} clips`);
+    set(`En directo · ${mmss(ctx.offset)} grabados · ${total} ${total === 1 ? 'clip' : 'clips'}`);
   }
 
   // Genera sin esperar al usuario los momentos sugeridos, del mejor al peor, hasta el máximo del plan.

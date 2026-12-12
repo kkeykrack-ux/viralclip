@@ -36,12 +36,14 @@ export async function probe(file) {
 }
 
 // Une tramos MP4 (misma codificación) en un solo archivo, sin recodificar.
-export async function concatFiles(files, out) {
-  const list = `${out}.txt`;
-  fs.writeFileSync(list, files.map((f) => `file '${path.resolve(f).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+// Copia una grabación (por ejemplo, el .ts de un directo que sigue creciendo) a MP4 sin recodificar.
+export async function remuxFile(input, out) {
+  const tmp = `${out}.part.mp4`;
   try {
-    await run('ffmpeg', ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', out], { timeoutMs: 30 * 60e3 });
-  } finally { fs.rmSync(list, { force: true }); }
+    await run('ffmpeg', ['-y', '-v', 'error', '-fflags', '+genpts+discardcorrupt', '-i', input, '-map', '0:v:0', '-map', '0:a:0?',
+      '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-movflags', '+faststart', tmp], { timeoutMs: 30 * 60e3 });
+    fs.renameSync(tmp, out);
+  } finally { fs.rmSync(tmp, { force: true }); }
   return out;
 }
 
@@ -56,16 +58,19 @@ export async function extractAudio(input, out, { start = 0, duration } = {}) {
   if (start) args.push('-ss', String(start));
   args.push('-i', input);
   if (duration) args.push('-t', String(duration));
-  args.push('-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k', '-f', 'mp3', out);
+  // first_pts=0: si el audio empieza un poco después que el video, se conserva ese hueco (si no, todos los
+  // tiempos de la transcripción saldrían adelantados y los subtítulos irían desfasados).
+  args.push('-vn', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '16000', '-b:a', '32k', '-f', 'mp3', out);
   await run('ffmpeg', args);
 }
 
 // Energía RMS (dB) por ventanas de `win` segundos, leyendo PCM directamente de ffmpeg.
-export function audioEnergy(input, win = 0.5) {
+export function audioEnergy(input, win = 0.5, { start = 0, duration } = {}) {
   const rate = 8000;
   const per = Math.round(rate * win);
   return new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-v', 'error', '-i', input, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const range = [...(start ? ['-ss', String(start)] : []), '-i', input, ...(duration ? ['-t', String(duration)] : [])];
+    const p = spawn('ffmpeg', ['-v', 'error', ...range, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
     const levels = [];
     let sum = 0, n = 0, carry = null, err = '';
     p.stdout.on('data', (chunk) => {
@@ -140,10 +145,23 @@ const assTime = (t) => {
 const assEscape = (s) => s.replace(/[{}\\]/g, '').replace(/\n/g, ' ');
 
 // Agrupa las palabras de un tramo en frases cortas (las mismas que se ven en el video).
+// Palabras en orden y sin duplicados: la transcripción a veces repite una palabra o vuelve atrás en el tiempo
+// (sobre todo con música), y eso hacía que dos subtítulos salieran a la vez uno encima de otro.
+export function cleanWords(words) {
+  const out = [];
+  for (const w of [...words].filter((x) => String(x.word || '').trim() && Number.isFinite(x.start)).sort((a, b) => a.start - b.start)) {
+    const prev = out[out.length - 1];
+    if (prev && w.start < prev.start + 0.02) continue; // misma posición: duplicado
+    if (prev && w.word.trim().toLowerCase() === prev.word.trim().toLowerCase() && w.start < prev.end) continue; // repetida y solapada
+    out.push(w);
+  }
+  return out;
+}
+
 export function groupLines(words, clipStart, clipEnd) {
   const lines = [];
   let cur = [];
-  for (const w of words) {
+  for (const w of cleanWords(words)) {
     if (!(w.end > clipStart && w.start < clipEnd)) continue;
     if (cur.length && w.start - cur[cur.length - 1].end > 0.8) { lines.push(cur); cur = []; }
     cur.push(w);
@@ -250,12 +268,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   lines.forEach((ln, i) => {
     const s = T(ln[0].start);
     const next = lines[i + 1] ? T(lines[i + 1][0].start) : Infinity;
-    const e = Math.max(s + 0.3, Math.min(T(ln[ln.length - 1].end) + 0.2, next));
+    // Nunca dos frases a la vez: cada una termina, como muy tarde, cuando empieza la siguiente.
+    const e = Math.min(next, Math.max(s + 0.3, T(ln[ln.length - 1].end) + 0.2));
     if (st.mode === 'plain') { add(s, e, pop(92) + ln.map(txt).join(' ')); return; }
     // Un evento por palabra: la que se está diciendo va resaltada (o sola, en «palabra a palabra»).
     ln.forEach((w, k) => {
-      const ws = k === 0 ? s : T(w.start);
-      const we = k < ln.length - 1 ? T(ln[k + 1].start) : e;
+      const ws = k === 0 ? s : Math.min(T(w.start), e);
+      const we = k < ln.length - 1 ? Math.min(T(ln[k + 1].start), e) : e;
       if (st.mode === 'word') { add(ws, we, pop(70) + txt(w)); return; }
       const parts = ln.map((x, j) => {
         if (j !== k) return txt(x);

@@ -122,6 +122,8 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   });
 
   app.get('/api/me', requireUser, (req, res) => res.json({ user: me(req.user) }));
+  // Igual que /api/me pero sin error si no hay sesión (la página lo usa al cargar, sin ensuciar la consola).
+  app.get('/api/session', (req, res) => res.json({ user: req.user ? me(req.user) : null }));
 
   const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 

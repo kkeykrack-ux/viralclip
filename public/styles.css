@@ -698,3 +698,12 @@ body.app .gstate.idle { color: #d4d7e3; }
 .livebar { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; padding: 14px 18px; border-color: #ffc2cc; background: linear-gradient(90deg, #fff1f3, #fff); }
 .livebar > div { flex: 1; display: flex; flex-direction: column; }
 @media (max-width: 600px) { .lmodes { grid-template-columns: 1fr; } .livebar { flex-wrap: wrap; } }
+
+/* Teléfono: el menú superior en una sola fila (se desliza si no cabe), sin saltos de línea. */
+@media (max-width: 700px) {
+  .top { gap: 8px; }
+  .nav { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; -webkit-overflow-scrolling: touch; min-width: 0; flex: 1; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { white-space: nowrap; flex: none; padding: 8px 10px; font-size: 14.5px; }
+  body:not(.app) .nav { justify-content: flex-end; }
+}

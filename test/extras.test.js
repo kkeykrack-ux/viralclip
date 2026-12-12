@@ -191,3 +191,47 @@ test('SEO: etiquetas para compartir con URL absoluta, robots.txt y sitemap.xml',
     assert.match(sm, /<loc>https:\/\/viralclip\.example\/<\/loc>/);
   } finally { await site.close(); }
 });
+
+test('subtítulos: nunca dos frases a la vez, aunque la transcripción repita palabras o vuelva atrás', async () => {
+  const { buildAss, cleanWords } = await import('../src/media.js');
+  const w = (word, start, end) => ({ word, start, end });
+  const words = [w('Hagas', 1, 1.4), w('de', 1.4, 1.6), w('baile.', 1.6, 2.4), w('Hagas', 1.5, 1.9), w('Este', 2.3, 2.6),
+    w('corazón', 2.6, 3.1), w('corazón', 2.9, 3.3), w('tiene', 3.2, 3.6), w('dueño.', 3.6, 5)];
+  const clean = cleanWords(words);
+  assert.deepEqual(clean.map((x) => x.word), ['Hagas', 'de', 'Hagas', 'baile.', 'Este', 'corazón', 'tiene', 'dueño.']);
+  for (const style of ['karaoke', 'palabra', 'clasico', 'resalte']) {
+    const ass = buildAss(words, 0, 6, 720, 1280, { style });
+    const ev = ass.split('\n').filter((l) => l.startsWith('Dialogue:')).map((l) => {
+      const [, s, e] = l.split(',');
+      const t = (x) => { const [h, m, sec] = x.split(':'); return +h * 3600 + +m * 60 + +sec; };
+      return [t(s), t(e)];
+    });
+    ev.forEach(([s, e], i) => {
+      assert.ok(e > s, `${style}: evento vacío`);
+      if (i) assert.ok(s >= ev[i - 1][1] - 0.001, `${style}: dos subtítulos a la vez en ${s}`);
+    });
+  }
+});
+
+test('transcripción: descarta frases inventadas (sin voz o repetitivas)', async () => {
+  const { hallucinated } = await import('../src/ai.js');
+  assert.equal(hallucinated({ text: 'Hola a todos', no_speech_prob: 0.1, avg_logprob: -0.3, compression_ratio: 1.2 }), false);
+  assert.equal(hallucinated({ text: 'Gracias por ver el video', no_speech_prob: 0.9, avg_logprob: -1.2, compression_ratio: 1.1 }), true);
+  assert.equal(hallucinated({ text: 'de baile de baile de baile de baile', no_speech_prob: 0.2, avg_logprob: -0.5, compression_ratio: 3.1 }), true);
+});
+
+test('audio para transcribir: se conserva el hueco si el audio empieza después que el video', async () => {
+  const { extractAudio, run } = await import('../src/media.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vc-sync-'));
+  const src = path.join(dir, 'src.mp4'), out = path.join(dir, 'a.mp3');
+  await run('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=4', '-f', 'lavfi', '-i', 'sine=f=600:duration=3',
+    '-filter_complex', '[1]adelay=1000|1000[a]', '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', src]);
+  // Mismo archivo con el audio desplazado en el contenedor (como en las grabaciones de directos).
+  const shifted = path.join(dir, 'shift.mp4');
+  await run('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=4', '-itsoffset', '0.8', '-f', 'lavfi', '-i', 'sine=f=600:duration=3',
+    '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', shifted]);
+  await extractAudio(shifted, out);
+  const { err } = await run('ffmpeg', ['-v', 'info', '-i', out, '-af', 'silencedetect=n=-30dB:d=0.2', '-f', 'null', '-']);
+  const end = Number((err.match(/silence_end: ([\d.]+)/) || [])[1]);
+  assert.ok(end > 0.6 && end < 1.0, `el audio debe empezar hacia 0,8 s (empieza en ${end})`);
+});

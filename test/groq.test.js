@@ -20,7 +20,7 @@ before(async () => {
     if (limit.on) return { status: 429, headers: { 'retry-after': '0.01' }, body: { error: { message: 'Rate limit reached', type: 'tokens' } } };
     if (req.url === '/openai/v1/audio/transcriptions') {
       seen.transcribe++;
-      assert.match(raw.toString('latin1'), /whisper-large-v3-turbo/);
+      assert.match(raw.toString('latin1'), /whisper-large-v3\b/);
       // Sin tiempos por palabra: la app debe repartirlos dentro de cada frase.
       const segments = [];
       for (let t = 0; t < 90; t += 5) segments.push({ start: t, end: t + 5, text: `Frase número ${t / 5}` });

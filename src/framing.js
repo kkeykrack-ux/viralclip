@@ -1,10 +1,10 @@
-// "Seguir a la persona": detecta caras y mueve una cámara virtual suave que las mantiene centradas.
+// "Seguir a la persona": encuadra a quien habla (o a quien se mueve si no se ven caras) con una cámara virtual suave.
 import { Worker } from 'node:worker_threads';
 
 // Ventana del video original que se muestra al seguir a alguien: ancho = 0,8 × alto (no tan cerca como 9:16).
 export const TRACK_ASPECT = 0.8;
 
-export function analyzeFraming({ input, start, end, width, height, fps = 1.5, onProgress }) {
+export function analyzeFraming({ input, start, end, width, height, fps = 1, onProgress }) {
   return new Promise((resolve, reject) => {
     const w = new Worker(new URL('./framing-worker.js', import.meta.url),
       { workerData: { input, start, dur: end - start, width, height, fps } });
@@ -20,12 +20,49 @@ export function analyzeFraming({ input, start, end, width, height, fps = 1.5, on
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-// A quién encuadrar: si todas las personas importantes caben, al grupo; si no, a la más grande y cercana a la cámara.
+// Personas del plano: cada cara se une con las de las muestras cercanas que están en el mismo sitio.
+// Una persona que no se mueve nada en todo el plano (un cartel, una foto, una pantalla) no cuenta.
+function people(sc) {
+  const tracks = [];
+  for (const s of sc) {
+    for (const f of s.faces) {
+      const tr = tracks.find((t) => s.t - t.lastT < 3 && Math.abs(t.cx - f.cx) < Math.max(0.05, f.w) && Math.abs((t.cy ?? 0) - (f.cy ?? 0)) < Math.max(0.08, f.h));
+      if (tr) { tr.items.push({ t: s.t, f }); tr.cx = f.cx; tr.cy = f.cy; tr.lastT = s.t; } else tracks.push({ cx: f.cx, cy: f.cy, lastT: s.t, items: [{ t: s.t, f }] });
+    }
+  }
+  return tracks.filter((t) => {
+    // Detección suelta y dudosa (una sola vez y con poca confianza): suele ser un falso positivo.
+    if (t.items.length === 1 && (t.items[0].f.score ?? 1) < 0.5) return false;
+    const st = t.items.map((i) => i.f.still).filter((v) => v !== undefined);
+    return !(st.length >= 3 && st.reduce((a, v) => a + v, 0) / st.length < 0.6);
+  });
+}
+
+// Quién habla: movimiento de boca y mandíbula, sobre todo si es mayor que el del resto de su cara y cuerpo.
+const talkScore = (f) => (f.talk || 0) * Math.min(3, (f.talk || 0) / Math.max(0.5, f.still || 0));
+
+// Personas visibles alrededor del instante t (±1,5 s: si una cara no se detecta en un fotograma, no desaparece).
+function around(tracks, t) {
+  const out = [];
+  for (const tr of tracks) {
+    const near = tr.items.filter((i) => Math.abs(i.t - t) <= 1.5);
+    if (!near.length) continue;
+    const f = near.reduce((a, i) => (Math.abs(i.t - t) < Math.abs(a.t - t) ? i : a)).f;
+    const win = tr.items.filter((i) => Math.abs(i.t - t) <= 2.5);
+    out.push({ ...f, talkS: win.reduce((a, i) => a + talkScore(i.f), 0) / win.length });
+  }
+  return out;
+}
+
+// A quién encuadrar: si todas las personas importantes caben, al grupo. Si no, a quien está hablando
+// (si se nota claramente) y, si no, a la más grande y cercana a la cámara.
 function target(faces, cam, win) {
   const maxA = Math.max(...faces.map((f) => f.w * f.h));
-  const main = faces.filter((f) => f.w * f.h >= maxA * 0.25);
+  const main = faces.filter((f) => f.w * f.h >= maxA * 0.2);
   const left = Math.min(...main.map((f) => f.cx - f.w / 2)), right = Math.max(...main.map((f) => f.cx + f.w / 2));
   if (right - left <= win * 0.9) return (left + right) / 2;
+  const byTalk = [...main].sort((a, b) => b.talkS - a.talkS);
+  if (byTalk.length > 1 && byTalk[0].talkS > 3 && byTalk[0].talkS > 1.4 * byTalk[1].talkS) return byTalk[0].cx;
   const best = main.reduce((a, f) => {
     const s = f.w * f.h * (1 - 0.5 * Math.min(1, Math.abs(f.cx - (cam ?? f.cx))));
     return s > a.s ? { s, cx: f.cx } : a;
@@ -33,8 +70,28 @@ function target(faces, cam, win) {
   return best.cx;
 }
 
+// Sin caras visibles (plano abierto, personas de espaldas): se sigue la zona donde hay movimiento, si está clara.
+function motionTarget(sc, s, win) {
+  const near = sc.filter((o) => Math.abs(o.t - s.t) <= 1.5 && o.motion);
+  if (!near.length) return null;
+  const bins = near[0].motion.length, acc = new Array(bins).fill(0);
+  for (const o of near) o.motion.forEach((v, i) => { acc[i] += v; });
+  const total = acc.reduce((a, v) => a + v, 0);
+  if (total / near.length < 0.4) return null; // casi nada se mueve
+  const wb = Math.max(1, Math.round(win * bins));
+  let best = -1, at = 0;
+  for (let i = 0; i + wb <= bins; i++) {
+    const v = acc.slice(i, i + wb).reduce((a, x) => a + x, 0);
+    if (v > best) { best = v; at = i; }
+  }
+  // Tiene que estar concentrado: si todo el plano se mueve (cámara en movimiento), mejor plano completo.
+  if (best / total < Math.min(0.85, win * 1.7)) return null;
+  return (at + wb / 2) / bins;
+}
+
 /**
- * samples: [{ t, faces: [{ cx, w, h }] }] (posiciones en fracción del ancho), cuts: segundos con cambio de escena.
+ * samples: [{ t, faces: [{ cx, cy, w, h, talk, still }], motion: [...] }] (posiciones en fracción del ancho),
+ * cuts: segundos con cambio de escena.
  * Devuelve null (mostrar plano completo) o las escenas: { start, end, mode: 'fit'|'track', keys: [[t, x]] }.
  */
 export function planFraming({ samples, cuts, dur, srcW, srcH }) {
@@ -46,15 +103,22 @@ export function planFraming({ samples, cuts, dur, srcW, srcH }) {
   const scenes = [];
   for (let i = 0; i < bounds.length - 1; i++) {
     const a = bounds[i], b = bounds[i + 1];
-    const sc = samples.filter((s) => s.t >= a && s.t < b);
-    const seen = sc.filter((s) => s.faces.length);
-    if (!seen.length || seen.length < sc.length * 0.3) { scenes.push({ start: r3(a), end: r3(b), mode: 'fit', keys: [] }); continue; }
-    let cam = clamp(target(seen[0].faces, null, win));
+    const raw = samples.filter((s) => s.t >= a && s.t < b);
+    const tracks = people(raw);
+    const sc = raw.map((s) => ({ ...s, faces: around(tracks, s.t) }));
+    const seen = raw.filter((s) => s.faces.some((f) => tracks.some((tr) => tr.items.some((i) => i.f === f))));
+    const useFaces = seen.length && seen.length >= sc.length * 0.3;
+    // Posición deseada en cada muestra: la persona (caras) o, si no hay caras, la zona con movimiento.
+    const want = sc.map((s) => (useFaces ? (s.faces.length ? s : null) : motionTarget(sc, s, win) === null ? null : s));
+    const pos = (s, cam) => (useFaces ? target(s.faces, cam, win) : motionTarget(sc, s, win));
+    const first = sc.find((s, k) => want[k]);
+    if (!first || (!useFaces && want.filter(Boolean).length < sc.length * 0.5)) { scenes.push({ start: r3(a), end: r3(b), mode: 'fit', keys: [] }); continue; }
+    let cam = clamp(pos(first, null));
     const keys = [[r3(a), cam]];
     let away = 0, last = cam;
-    for (const s of sc) {
-      if (!s.faces.length) { away = 0; continue; }
-      const x = clamp(target(s.faces, cam, win));
+    sc.forEach((s, k) => {
+      if (!want[k]) { away = 0; return; }
+      const x = clamp(pos(s, cam));
       if (Math.abs(x - cam) > dead) {
         away++;
         // Se mueve solo si la persona sigue fuera de la zona central ~1 s: así la cámara no tiembla.
@@ -65,7 +129,7 @@ export function planFraming({ samples, cuts, dur, srcW, srcH }) {
         }
       } else away = 0;
       last = x;
-    }
+    });
     scenes.push({ start: r3(a), end: r3(b), mode: 'track', keys });
   }
   return scenes.some((s) => s.mode === 'track') ? { win: r3(win), scenes } : null;
