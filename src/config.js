@@ -1,3 +1,4 @@
+import os from 'node:os';
 // Configuración central. Todo se lee de variables de entorno (ver .env.example).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +36,8 @@ export function getConfig(env = process.env) {
     liveChunkSec: Number(env.LIVE_CHUNK_SEC) || 0, // solo para pruebas: duración de cada tramo de «Clips en vivo»
     adminEmails: (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
     trustProxy: env.TRUST_PROXY || 'loopback, uniquelocal',
-    workerConcurrency: Math.max(1, Number(env.WORKER_CONCURRENCY || 1)),
+    // Trabajos a la vez: al menos 2 en equipos de 4 núcleos o más (aprovecha mejor el procesador); WORKER_CONCURRENCY puede subirlo.
+    workerConcurrency: Math.max(os.cpus().length >= 4 ? 2 : 1, Number(env.WORKER_CONCURRENCY) || 1),
     secureCookies: env.NODE_ENV === 'production',
     anthropic: {
       apiKey: env.ANTHROPIC_API_KEY || '',
