@@ -250,9 +250,21 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
 
   app.get('/api/projects', requireUser, (req, res) => {
     const rows = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM clips c WHERE c.project_id=p.id) clip_count,
-      (SELECT COUNT(*) FROM clips c WHERE c.project_id=p.id AND c.status='done') done_count
+      (SELECT COUNT(*) FROM clips c WHERE c.project_id=p.id AND c.status='done') done_count,
+      (SELECT MAX(score) FROM clips c WHERE c.project_id=p.id) best_score
       FROM projects p WHERE p.user_id=? ORDER BY p.created_at DESC`).all(req.user.id);
-    res.json({ projects: rows.map((p) => ({ ...projectOut(p, req.user), clipCount: p.clip_count, doneCount: p.done_count })) });
+    res.json({ projects: rows.map((p) => ({ ...projectOut(p, req.user), clipCount: p.clip_count, doneCount: p.done_count, bestScore: p.best_score })) });
+  });
+
+  // Números del panel de Inicio: totales y lo de los últimos 7 días.
+  app.get('/api/stats', requireUser, (req, res) => {
+    const week = Date.now() - 7 * 864e5;
+    const c = db.prepare(`SELECT COUNT(*) n, SUM(c.created_at>=?) nw, ROUND(AVG(c.score)) avg, SUM(c.status='done') done,
+      SUM(c.status='done' AND c.rendered_at>=?) donew FROM clips c JOIN projects p ON p.id=c.project_id WHERE p.user_id=?`).get(week, week, req.user.id);
+    const v = db.prepare(`SELECT SUM(duration) s, SUM(CASE WHEN created_at>=? THEN duration ELSE 0 END) sw FROM projects
+      WHERE user_id=? AND status='ready'`).get(week, req.user.id);
+    res.json({ clips: c.n || 0, clipsWeek: c.nw || 0, avgScore: c.avg ?? null, ready: c.done || 0, readyWeek: c.donew || 0,
+      seconds: Math.round(v.s || 0), secondsWeek: Math.round(v.sw || 0) });
   });
 
   // Comprobaciones comunes antes de aceptar un video nuevo (archivo o enlace). Devuelve true si respondió con error.

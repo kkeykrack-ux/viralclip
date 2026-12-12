@@ -90,24 +90,58 @@ function renderNav() {
 }
 
 // Menú lateral de la cuenta (computadora). En el teléfono se usa la barra superior.
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  subs: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 15h4M14 15h3M7 11h10"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>',
+};
+const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
+const YT_ICON = '<svg class="yt" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 7.2s-.2-1.6-1-2.3c-.9-1-2-1-2.5-1C16.2 3.6 12 3.6 12 3.6s-4.2 0-7.5.3c-.5.1-1.6.1-2.5 1-.8.7-1 2.3-1 2.3S.8 9.1.8 11v1.8c0 1.9.2 3.8.2 3.8s.2 1.6 1 2.3c.9 1 2.2.9 2.7 1 2 .2 7.3.2 7.3.2s4.2 0 7.5-.3c.5-.1 1.6-.1 2.5-1 .8-.7 1-2.3 1-2.3s.2-1.9.2-3.8V11c0-1.9-.2-3.8-.2-3.8zM9.7 14.8V8.6l5.9 3.1z"/></svg>';
+
 function renderSide() {
   const side = $('#side');
-  if (!state.user) { side.innerHTML = ''; return; }
+  if (!state.user) { side.innerHTML = ''; $('#appbar').innerHTML = ''; delete $('#appbar').dataset.key; return; }
   const u = state.user, r = location.hash.split('?')[0];
-  const on = (...h) => (h.includes(r) ? ' class="on"' : '');
+  const on = (...h) => (h.includes(r) || h.some((x) => x.endsWith('/') && r.startsWith(x)) ? ' class="on"' : '');
   const L = u.limits, used = u.usage?.videos ?? 0;
-  side.innerHTML = `<a class="brand" href="#/panel"><img src="/logo.svg" alt="" width="28" height="28"><span>VIRALCLIP <b>AI</b></span></a>
-    <p class="who"><span class="av">${esc((u.name || '?')[0].toUpperCase())}</span><span>${esc(u.name)}<small>Plan ${esc(u.planName)}</small></span></p>
-    <nav><span class="grp">Crear</span>
-      <a href="#/panel"${on('#/panel', '#/nuevo')}><i>⌂</i>Inicio</a>
-      <a href="#/proyectos"${on('#/proyectos')}><i>▦</i>Mis proyectos</a>
+  const next = new Date(); next.setMonth(next.getMonth() + 1, 1);
+  side.innerHTML = `<a class="brand" href="#/panel"><img src="/logo.svg" alt="" width="30" height="30"><span>VIRALCLIP <b>AI</b></span></a>
+    <nav>
+      <a href="#/panel"${on('#/panel', '#/nuevo')}>${icon('home')}Inicio</a>
+      <a href="#/proyectos"${on('#/proyectos', '#/proyecto/')}>${icon('grid')}Mis proyectos</a>
+      <a href="#/estilos"${on('#/estilos')}>${icon('subs')}Subtítulos</a>
       <span class="grp">Cuenta</span>
-      <a href="#/planes"${on('#/planes')}><i>★</i>Planes</a>
-      <a href="#/cuenta"${on('#/cuenta')}><i>◉</i>Cuenta</a>
-      ${u.isAdmin ? `<a href="#/admin"${on('#/admin')}><i>⚙</i>Admin</a>` : ''}</nav>
-    ${L ? `<div class="use"><div class="small">Videos este mes: <b>${used} de ${L.videosPerMonth}</b></div>
+      <a href="#/planes"${on('#/planes')}>${icon('star')}Planes</a>
+      <a href="#/cuenta"${on('#/cuenta')}>${icon('user')}Cuenta</a>
+      ${u.isAdmin ? `<a href="#/admin"${on('#/admin')}>${icon('gear')}Admin</a>` : ''}</nav>
+    ${L ? `<div class="use"><b>Plan ${esc(u.planName)}</b><span>Videos este mes: ${used} de ${L.videosPerMonth}</span>
       <div class="track"><div class="fill" style="width:${Math.min(100, (used / L.videosPerMonth) * 100)}%"></div></div>
-      ${u.plan === 'free' ? '<a class="btn primary sm" href="#/planes">Mejorar a Pro</a>' : ''}</div>` : ''}`;
+      <small>Se reinicia el ${next.toLocaleDateString('es', { day: 'numeric', month: 'long' })}</small>
+      ${u.plan === 'free' ? '<a class="btn sm" href="#/planes">Mejorar a Pro</a>' : ''}</div>` : ''}`;
+  renderAppbar();
+}
+
+// Barra superior del panel: buscador de proyectos y usuario. No se repinta en cada página (no pierde el foco).
+function renderAppbar() {
+  const bar = $('#appbar'), u = state.user;
+  const key = `${u.id}|${u.name}`;
+  if (bar.dataset.key !== key || !$('#q')) {
+    bar.dataset.key = key;
+    bar.innerHTML = `<label class="search">${icon('search')}<input id="q" type="search" placeholder="Buscar proyectos..." aria-label="Buscar proyectos" autocomplete="off"></label>
+      <a class="me" href="#/cuenta"><span>${esc(u.name)}</span><span class="av">${esc((u.name || '?')[0].toUpperCase())}</span></a>`;
+    $('#q').oninput = (e) => {
+      state.q = e.target.value;
+      if (!location.hash.startsWith('#/proyectos')) location.hash = '#/proyectos';
+      else state.onSearch?.();
+    };
+  }
+  const q = $('#q');
+  if (!location.hash.startsWith('#/proyectos')) { q.value = ''; state.q = ''; }
 }
 
 // ---------------- Portada ----------------
@@ -334,10 +368,11 @@ const LAYOUT_INFO = {
   crop: ['Recortar centro', 'Llena toda la pantalla con el centro del video (más cerca).'],
 };
 const PRESETS = [
-  ['Podcast o entrevista', '🎙', { layout: 'track', captionStyle: 'karaoke', length: 'auto' }],
-  ['Clase o tutorial', '📚', { layout: 'fit', captionStyle: 'clasico', length: 'long' }],
-  ['Gaming o directo', '🎮', { layout: 'blur', captionStyle: 'resalte', length: 'short' }],
-  ['Noticias o reportaje', '📰', { layout: 'fit', captionStyle: 'caja', length: 'auto' }],
+  ['Podcast', '🎙', { layout: 'track', captionStyle: 'karaoke', length: 'auto' }],
+  ['Tutorial', '📚', { layout: 'fit', captionStyle: 'limpio', length: 'long' }],
+  ['Gaming', '🎮', { layout: 'blur', captionStyle: 'gamer', length: 'short' }],
+  ['Noticias', '📰', { layout: 'fit', captionStyle: 'impacto', length: 'auto' }],
+  ['Deportes', '⚽', { layout: 'track', captionStyle: 'bestia', length: 'short' }],
 ];
 
 // Abre la pantalla de ajustes ("Obtener clips") con el video elegido.
@@ -347,37 +382,69 @@ function startNew(file, preset = null) {
   location.hash = '#/nuevo';
 }
 
+const fmtAgo = (ms) => {
+  const d = Math.floor((Date.now() - ms) / 864e5);
+  if (d < 1) { const h = Math.floor((Date.now() - ms) / 36e5); return h < 1 ? 'hace un momento' : `hace ${h} h`; }
+  return d === 1 ? 'ayer' : d < 30 ? `hace ${d} días` : fmtDate(ms);
+};
+const fmtClock = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`; };
+const fmtHours = (s) => (s >= 3600 ? `${(s / 3600).toFixed(1).replace('.', ',')} h` : `${Math.round(s / 60)} min`);
+const PTABS = [['all', 'Todos'], ['ready', 'Listos'], ['busy', 'Procesando']];
+const isBusy = (p) => p.status === 'queued' || p.status === 'analyzing';
+const tabFilter = (tab) => (p) => tab === 'all' || (tab === 'ready' ? p.status === 'ready' : isBusy(p) || p.status === 'error');
+const tabsHtml = (tab) => `<div class="ptabs" role="tablist">${PTABS.map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${n}</button>`).join('')}</div>`;
+
 async function viewDashboard() {
   if (!state.user) return (location.hash = '#/entrar');
-  const [{ user }, { projects }] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/projects')]);
+  const [{ user }, { projects }, stats] = await Promise.all([api('GET', '/api/me'), api('GET', '/api/projects'), api('GET', '/api/stats')]);
   state.user = user;
   renderSide();
   // Video elegido en la portada antes de crear la cuenta: pasa directo a los ajustes.
   if (state.pendingFile) { const f = state.pendingFile; state.pendingFile = null; return startNew(f); }
-  const L = user.limits;
+  const L = user.limits, yt = state.config.youtube, ok = user.emailVerified;
+  const up = (n, txt) => (n > 0 ? `<em>▲ ${txt}</em>` : '<em class="z">Sin cambios esta semana</em>');
   view.innerHTML = `
-  ${user.emailVerified ? '' : `<div class="card notice" id="verify"><div><b>Confirma tu correo para subir videos.</b>
+  ${ok ? '' : `<div class="card notice" id="verify"><div><b>Confirma tu correo para subir videos.</b>
     <span class="muted small">Te enviamos un enlace a ${esc(user.email)}. Revisa también la carpeta de spam.</span></div>
     <button class="btn ghost" id="resend">Reenviar correo</button></div>`}
-  <section class="starter">
-    <h2>¿Qué video convertimos hoy, ${esc(user.name.split(' ')[0])}?</h2>
-    <form class="linkbar${state.config.youtube ? '' : ' off'}" id="ytform" novalidate>
-      <span class="ico">▶</span><input id="yturl" type="url" inputmode="url" placeholder="Pega un enlace de YouTube" aria-label="Enlace de YouTube" ${state.config.youtube && user.emailVerified ? '' : 'disabled'}>
-      <button class="btn primary" ${state.config.youtube && user.emailVerified ? '' : 'disabled'}>Obtener clips</button></form>
-    ${state.config.youtube ? '' : '<p class="small muted" style="margin:6px 0 0">Para usar enlaces de YouTube hay que instalar <b>yt-dlp</b> en el servidor (ver README).</p>'}
-    <p class="small muted" id="yterr" role="alert" style="margin:6px 0 0"></p>
-    <div class="or"><span>o sube un archivo</span></div>
-    <div class="drop2${user.emailVerified ? '' : ' locked'}" id="drop" role="button" tabindex="0" aria-label="Subir video">
-      <span class="ico">▲</span>
-      <div class="txt"><b>Arrastra tu video aquí</b><span class="muted small">MP4, MOV, WEBM… hasta ${fmtMB(L.maxUploadBytes)} y ${L.maxDurationSec / 60} min</span></div>
-      <span class="btn">Elegir archivo</span>
+  <section class="card hello" id="hello">
+    <h2>Hola, ${esc(user.name.split(' ')[0])} 👋</h2>
+    <p class="muted">Convierte un video largo en clips virales listos para TikTok, Reels y Shorts.</p>
+    <form class="newrow" id="ytform" novalidate>
+      <label class="linkbox${yt ? '' : ' off'}">${YT_ICON}<input id="yturl" type="url" inputmode="url" placeholder="Pega un enlace de YouTube" aria-label="Enlace de YouTube" ${yt && ok ? '' : 'disabled'}></label>
+      <button type="button" class="btn${ok ? '' : ' locked'}" id="drop">${icon('upload')}Subir archivo</button>
+      <button class="btn primary" id="ytgo" ${yt && ok ? '' : 'disabled'}>Obtener clips</button>
       <input id="file" type="file" accept="video/*" hidden>
-    </div>
-    <div class="presets"><span class="small muted">Empieza con una plantilla:</span>
-      ${PRESETS.map(([name, ico], i) => `<button class="preset" data-preset="${i}"><span>${ico}</span>${esc(name)}</button>`).join('')}</div>
+    </form>
+    ${yt ? '' : '<p class="small muted" style="margin:8px 0 0">Para usar enlaces de YouTube hay que instalar <b>yt-dlp</b> en el servidor (ver README). Mientras tanto, sube el archivo.</p>'}
+    <p class="small" id="yterr" role="alert" style="margin:6px 0 0"></p>
+    <div class="presets">${PRESETS.map(([name, ico], i) => `<button type="button" class="preset" data-preset="${i}" aria-pressed="false"><span>${ico}</span>${esc(name)}</button>`).join('')}</div>
+    <p class="small muted tip">Elige una plantilla (opcional) y pega un enlace o sube tu video. También puedes arrastrarlo aquí · MP4, MOV, WEBM… hasta ${fmtMB(L.maxUploadBytes)} y ${L.maxDurationSec / 60} min.</p>
   </section>
-  <div class="sec-title"><h3>Proyectos recientes</h3>${projects.length > 8 ? '<a class="small" href="#/proyectos">Ver todos →</a>' : ''}</div>
-  ${projects.length ? `<div class="grid">${projects.slice(0, 8).map(projCard).join('')}</div>` : '<div class="card empty">Aún no tienes proyectos. Sube tu primer video para empezar.</div>'}`;
+  <div class="dkpis">
+    <div class="card"><small>Clips generados</small><b>${stats.clips}</b>${up(stats.clipsWeek, `${stats.clipsWeek} esta semana`)}</div>
+    <div class="card"><small>Video analizado</small><b>${fmtHours(stats.seconds)}</b>${up(stats.secondsWeek, `${fmtHours(stats.secondsWeek)} esta semana`)}</div>
+    <div class="card"><small>Puntuación media</small><b>${stats.avgScore ?? '—'}</b><em class="z">de 100 en potencial viral</em></div>
+    <div class="card"><small>Clips listos para publicar</small><b>${stats.ready}</b>${up(stats.readyWeek, `${stats.readyWeek} esta semana`)}</div>
+  </div>
+  <div class="sec-title"><h3>Proyectos recientes</h3>${tabsHtml(state.ptab || 'all')}</div>
+  <div id="plist"></div>`;
+
+  let list = projects;
+  const paint = () => {
+    const tab = state.ptab || 'all', rows = list.filter(tabFilter(tab));
+    view.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+    $('#plist').innerHTML = rows.length ? `<div class="grid">${rows.slice(0, 8).map(projCard).join('')}</div>${rows.length > 8 ? '<p class="more"><a href="#/proyectos">Ver todos los proyectos →</a></p>' : ''}`
+      : `<div class="card empty">${list.length ? 'No hay proyectos en esta pestaña.' : 'Aún no tienes proyectos. Pega un enlace o sube tu primer video para empezar.'}</div>`;
+  };
+  paint();
+  view.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { state.ptab = b.dataset.tab; paint(); }; });
+  // Mientras algo se procesa, solo se refresca la lista (no se borra lo que estés escribiendo).
+  const refresh = async () => {
+    try { list = (await api('GET', '/api/projects')).projects; paint(); } catch { /* reintenta */ }
+    if (list.some(isBusy)) schedule(refresh, 3000);
+  };
+  if (list.some(isBusy)) schedule(refresh, 3000);
 
   if ($('#resend')) $('#resend').onclick = async (e) => {
     e.target.disabled = true;
@@ -388,43 +455,79 @@ async function viewDashboard() {
     } catch (err) { toast(err.message, true); }
     setTimeout(() => { e.target.disabled = false; }, 30000);
   };
-  const drop = $('#drop'), input = $('#file');
+  const hello = $('#hello'), input = $('#file');
   let preset = null;
-  const pick = (pr = null) => {
-    if (!user.emailVerified) return toast('Primero confirma tu correo con el enlace que te enviamos.', true);
-    preset = pr; input.click();
+  const pick = () => {
+    if (!ok) return toast('Primero confirma tu correo con el enlace que te enviamos.', true);
+    input.click();
   };
-  drop.onclick = () => pick();
-  drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
-  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
-  drop.ondragleave = () => drop.classList.remove('over');
-  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (!user.emailVerified) return pick(); startNew(e.dataTransfer.files[0]); };
+  $('#drop').onclick = pick;
+  hello.ondragover = (e) => { e.preventDefault(); hello.classList.add('over'); };
+  hello.ondragleave = (e) => { if (!hello.contains(e.relatedTarget)) hello.classList.remove('over'); };
+  hello.ondrop = (e) => { e.preventDefault(); hello.classList.remove('over'); if (!ok) return pick(); startNew(e.dataTransfer.files[0], preset); };
   input.onchange = () => startNew(input.files[0], preset);
-  view.querySelectorAll('[data-preset]').forEach((b) => { b.onclick = () => pick(PRESETS[b.dataset.preset][2]); });
+  view.querySelectorAll('[data-preset]').forEach((b) => {
+    b.onclick = () => {
+      const was = b.getAttribute('aria-pressed') === 'true';
+      view.querySelectorAll('[data-preset]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+      b.setAttribute('aria-pressed', String(!was));
+      preset = was ? null : PRESETS[b.dataset.preset][2];
+    };
+  });
   $('#ytform').onsubmit = async (e) => {
     e.preventDefault();
-    const url = $('#yturl').value.trim(), btn = e.target.querySelector('button');
+    const url = $('#yturl').value.trim(), btn = $('#ytgo');
     if (!url) return $('#yturl').focus();
     btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Abriendo…'; $('#yterr').textContent = '';
     try {
       const { video } = await api('POST', '/api/youtube/info', { url });
-      state.newFile = { yt: video, url };
+      state.newFile = { yt: video, url, preset };
       location.hash = '#/nuevo';
     } catch (err) {
       $('#yterr').innerHTML = `<span class="upload-err">${esc(err.message)}</span>`;
       btn.disabled = false; btn.textContent = 'Obtener clips';
     }
   };
-
-  if (projects.some((p) => p.status === 'queued' || p.status === 'analyzing')) schedule(viewDashboard, 3000);
 }
 
 async function viewProjects() {
   if (!state.user) return (location.hash = '#/entrar');
   const { projects } = await api('GET', '/api/projects');
   view.innerHTML = `<div class="sec-title"><h2>Mis proyectos</h2><a class="btn primary sm" href="#/panel">+ Nuevo video</a></div>
-    ${projects.length ? `<div class="grid">${projects.map(projCard).join('')}</div>` : '<div class="card empty">Aún no tienes proyectos. <a href="#/panel">Sube tu primer video</a>.</div>'}`;
-  if (projects.some((p) => p.status === 'queued' || p.status === 'analyzing')) schedule(viewProjects, 3000);
+    <div class="sec-title">${tabsHtml(state.ptab || 'all')}<span class="small muted" id="pcount"></span></div>
+    <div id="plist"></div>`;
+  let list = projects;
+  const paint = () => {
+    const tab = state.ptab || 'all', q = (state.q || '').trim().toLowerCase();
+    const rows = list.filter(tabFilter(tab)).filter((p) => !q || `${p.title} ${p.originalName || ''}`.toLowerCase().includes(q));
+    view.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+    $('#pcount').textContent = `${rows.length} ${rows.length === 1 ? 'proyecto' : 'proyectos'}${q ? ` con «${state.q.trim()}»` : ''}`;
+    $('#plist').innerHTML = rows.length ? `<div class="grid">${rows.map(projCard).join('')}</div>`
+      : `<div class="card empty">${list.length ? 'Ningún proyecto coincide.' : 'Aún no tienes proyectos. <a href="#/panel">Sube tu primer video</a>.'}</div>`;
+  };
+  paint();
+  state.onSearch = paint;
+  view.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { state.ptab = b.dataset.tab; paint(); }; });
+  const refresh = async () => {
+    try { list = (await api('GET', '/api/projects')).projects; paint(); } catch { /* reintenta */ }
+    if (list.some(isBusy)) schedule(refresh, 3000);
+  };
+  if (list.some(isBusy)) schedule(refresh, 3000);
+}
+
+// Galería de todos los estilos de subtítulos; el elegido queda como predeterminado para los proyectos nuevos.
+function viewStyles() {
+  if (!state.user) return (location.hash = '#/entrar');
+  const styles = state.config.captionStyles || {};
+  const cur = () => localStorage.getItem('vc.style') || 'karaoke';
+  view.innerHTML = `<div class="sec-title"><div><h2>Estilos de subtítulos</h2>
+    <p class="muted" style="margin:0">${Object.keys(styles).length} plantillas. Toca una para usarla por defecto en tus próximos proyectos; también puedes cambiarla en cada clip.</p></div></div>
+    <div class="styles big">${Object.entries(styles).map(([k, v]) => `<button class="stile" data-style="${esc(k)}"><span class="capx s-${esc(k)}">${capSample(k)}</span><b>${esc(v)}</b><small>Predeterminado</small></button>`).join('')}</div>`;
+  const paint = () => view.querySelectorAll('[data-style]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.style === cur())));
+  paint();
+  view.querySelectorAll('[data-style]').forEach((b) => {
+    b.onclick = () => { localStorage.setItem('vc.style', b.dataset.style); paint(); toast(`«${styles[b.dataset.style]}» será el estilo de tus próximos proyectos.`); };
+  });
 }
 
 // ---------------- Ajustes antes de procesar ("Obtener clips") ----------------
@@ -444,7 +547,7 @@ async function viewNew() {
   const L = user.limits, { file, preset, yt } = state.newFile;
   const lengths = state.config.clipLengths || { auto: '1:00 – 1:35 (recomendado)' };
   const styles = state.config.captionStyles || {};
-  const set = { length: 'auto', layout: 'track', subtitles: true, captionStyle: 'karaoke', captionPos: 'bottom', autoRender: true, ...(preset || {}) };
+  const set = { length: 'auto', layout: 'track', subtitles: true, captionStyle: styles[localStorage.getItem('vc.style')] ? localStorage.getItem('vc.style') : 'karaoke', captionPos: 'bottom', autoRender: true, ...(preset || {}) };
   const url = file ? URL.createObjectURL(file) : null;
   let duration = yt ? yt.duration : 0;
 
@@ -543,11 +646,13 @@ async function viewNew() {
 
 function projCard(p) {
   const [label, cls] = STATUS[p.status] || [p.status, ''];
+  const n = p.clipCount;
   return `<a class="card proj" href="#/proyecto/${esc(p.id)}">
-    <div class="th" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ''}><span class="chip ${cls}">${p.status === 'analyzing' || p.status === 'queued' ? '<span class="spin"></span>' : ''}${label}</span></div>
-    <div class="bd"><span class="t">${esc(p.title)}</span>
-    <span class="small muted">${fmtDur(p.duration)} · ${p.clipCount} momentos · ${p.doneCount} clips listos</span>
-    <span class="small muted">${fmtDate(p.createdAt)}${p.expiresAt ? ` · se elimina el ${fmtDate(p.expiresAt)}` : ''}</span></div></a>`;
+    <div class="th" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ''}>${p.status === 'ready' ? '' : `<span class="chip ${cls}">${isBusy(p) ? '<span class="spin"></span>' : ''}${label}</span>`}
+      ${p.duration ? `<span class="dur">${fmtClock(p.duration)}</span>` : ''}</div>
+    <div class="bd"><span class="t" title="${esc(p.title)}">${esc(p.title)}</span>
+    <span class="meta"><span class="small muted"${p.expiresAt ? ` title="Plan Gratis: se borra el ${fmtDate(p.expiresAt)}"` : ''}>${n} ${n === 1 ? 'clip' : 'clips'} · ${fmtAgo(p.createdAt)}</span>
+    ${p.bestScore != null ? `<span class="sc" title="Mejor puntuación viral">${p.bestScore}</span>` : ''}</span></div></a>`;
 }
 
 async function createFromLink(url, settings) {
@@ -1155,6 +1260,7 @@ function schedule(fn, ms) {
 async function route() {
   clearTimeout(state.poll);
   segmentStop = null;
+  state.onSearch = null;
   const [path] = location.hash.replace(/^#/, '').split('?');
   const parts = path.split('/').filter(Boolean);
   renderNav();
@@ -1171,6 +1277,7 @@ async function route() {
     else if (parts[0] === 'entrar' || parts[0] === 'registro') viewAuth(parts[0]);
     else if (parts[0] === 'panel') await viewDashboard();
     else if (parts[0] === 'proyectos') await viewProjects();
+    else if (parts[0] === 'estilos') viewStyles();
     else if (parts[0] === 'nuevo') await viewNew();
     else if (parts[0] === 'proyecto' && parts[1]) await viewProject(parts[1]);
     else if (parts[0] === 'planes') await viewPlans();
