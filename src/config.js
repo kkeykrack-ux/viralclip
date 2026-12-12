@@ -32,6 +32,7 @@ export function getConfig(env = process.env) {
     minFreeDiskMB: Number(env.MIN_FREE_DISK_MB ?? 1024),
     // Generar los clips automáticamente en cuanto termina el análisis (AUTO_RENDER=0 lo desactiva).
     autoRender: env.AUTO_RENDER !== '0',
+    liveChunkSec: Number(env.LIVE_CHUNK_SEC) || 0, // solo para pruebas: duración de cada tramo de «Clips en vivo»
     adminEmails: (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
     trustProxy: env.TRUST_PROXY || 'loopback, uniquelocal',
     workerConcurrency: Math.max(1, Number(env.WORKER_CONCURRENCY || 1)),

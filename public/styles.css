@@ -689,3 +689,12 @@ body.app .gstate.idle { color: #d4d7e3; }
 .live { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; margin-right: 6px; border-radius: 6px; background: #ff0033; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .04em; vertical-align: 2px; animation: livepulse 1.6s ease-in-out infinite; }
 .livesec { border-color: #ffc2cc; background: linear-gradient(180deg, #fff5f7, #fff); }
 @keyframes livepulse { 50% { opacity: .6; } }
+.chip.livechip, body.app .chip.livechip { background: #ff0033; color: #fff; }
+.lmodes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 14px; }
+.lmode { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--line); background: #fff; color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.lmode b em { font-style: normal; font-size: 11px; color: var(--brand); background: #ede9fe; padding: 1px 6px; border-radius: 99px; margin-left: 4px; }
+.lmode[aria-pressed="true"] { border-color: var(--brand); background: #f5f3ff; }
+#lstream[hidden], #lblock[hidden] { display: none; }
+.livebar { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; padding: 14px 18px; border-color: #ffc2cc; background: linear-gradient(90deg, #fff1f3, #fff); }
+.livebar > div { flex: 1; display: flex; flex-direction: column; }
+@media (max-width: 600px) { .lmodes { grid-template-columns: 1fr; } .livebar { flex-wrap: wrap; } }

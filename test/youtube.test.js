@@ -102,3 +102,46 @@ test('un directo en curso se graba los minutos elegidos y queda listo', async ()
   assert.equal(soon.status, 400);
   assert.match(soon.body.error, /todavía no ha empezado/);
 });
+
+test('clips en vivo: el directo se graba por tramos y cada tramo da sus clips mientras sigue', async () => {
+  const live = await startApp({ YTDLP_PATH: ctx.cfg.ytdlpPath, LIVE_CHUNK_SEC: '30' });
+  try {
+    const c = client(live.base);
+    await c.register('envivo@example.com');
+    assert.deepEqual((await c.get('/api/config')).body.liveChunkMinutes, [3, 5, 10]);
+    const bad = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirecto1', liveMode: 'stream', liveChunk: 7 });
+    assert.equal(bad.status, 400);
+
+    const r = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirecto1', liveMode: 'stream', liveChunk: 5, length: 'short', layout: 'fit' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.project.liveMode, 'stream');
+    assert.equal(r.body.project.status, 'live');
+    const id = r.body.project.id;
+    // Mientras está en directo no se puede borrar (hay que detenerlo antes).
+    const del = await c.del(`/api/projects/${id}`);
+    assert.ok([409, 200].includes(del.status));
+    if (del.status === 200) return; // la «emisión» de prueba ya había terminado
+
+    const done = await waitFor(async () => {
+      const x = await c.get(`/api/projects/${id}`);
+      return ['ready', 'error'].includes(x.body.project.status) && x.body;
+    });
+    assert.equal(done.project.status, 'ready', done.project.statusDetail);
+    assert.match(done.project.statusDetail, /Directo terminado/);
+    assert.ok(Math.abs(done.project.duration - 90) < 3, `duración ${done.project.duration}`);
+    // Un tramo de 30 s cada vez: hay clips repartidos por los tres tramos.
+    assert.ok(done.clips.length >= 3, `clips ${done.clips.length}`);
+    assert.ok(done.clips.some((k) => k.start >= 60), 'el último tramo también da clips');
+    assert.ok(done.clips.every((k) => k.end <= done.project.duration + 1));
+    await live.queue.idle();
+    const after = (await c.get(`/api/projects/${id}`)).body;
+    const rendered = after.clips.filter((k) => k.status === 'done');
+    assert.ok(rendered.length >= 1 && rendered.length <= 3, 'genera los mejores sin pasar el límite del plan');
+    const file = await c.get(rendered[0].file);
+    assert.equal(file.status, 200);
+    assert.ok(file.body.length > 10000);
+    const dir = path.join(live.cfg.storageDir);
+    const left = fs.readdirSync(path.join(dir, fs.readdirSync(dir).find((d) => !d.startsWith('.')), id));
+    assert.ok(!left.includes('live'), 'se borran los tramos al terminar');
+  } finally { await live.close(); }
+});

@@ -2,17 +2,19 @@
 // los trabajos pendientes se vuelven a encolar.
 import fs from 'node:fs';
 import path from 'node:path';
-import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip } from './media.js';
+import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip, concatFiles } from './media.js';
 import { transcribe, selectMoments, NotConfiguredError, friendlyAiError } from './ai.js';
 import { PLANS, userPlan } from './plans.js';
 import { analyzeFraming, planFraming } from './framing.js';
 import { CLIP_LENGTHS, projectSettings } from './settings.js';
-import { ytDownload, ytRecordLive, youtubeId } from './youtube.js';
+import { ytDownload, ytRecordLive, ytLiveSource, startLiveRecording, youtubeId } from './youtube.js';
 import { newId } from './util.js';
 
 export function projectDir(cfg, userId, projectId) {
   return path.join(cfg.storageDir, userId, projectId);
 }
+
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // Máximo de momentos sugeridos por video.
 export const MAX_SUGGESTIONS = 40;
@@ -21,11 +23,13 @@ export class JobQueue {
   constructor(db, cfg, log = console) {
     this.db = db; this.cfg = cfg; this.log = log;
     this.queue = []; this.active = 0; this.idleWaiters = [];
+    this.lives = new Map(); // directos que se están grabando ahora (corren fuera de la cola)
   }
 
   // Los trabajos de usuarios Pro se procesan antes que los del plan gratis (orden de llegada dentro de cada grupo).
   push(kind, id) {
     if (this.stopped) return; // apagándose: el trabajo queda 'queued' en la base y se retoma al arrancar
+    if (kind === 'live') { this.#startLive(id); return; }
     if (this.queue.some((j) => j.kind === kind && j.id === id)) return;
     const owner = this.db.prepare(kind !== 'render'
       ? 'SELECT u.* FROM projects p JOIN users u ON u.id=p.user_id WHERE p.id=?'
@@ -39,7 +43,7 @@ export class JobQueue {
 
   // Para pruebas y apagado limpio.
   idle() {
-    if (!this.active && !this.queue.length) return Promise.resolve();
+    if (!this.active && !this.queue.length && !this.lives.size) return Promise.resolve();
     return new Promise((r) => this.idleWaiters.push(r));
   }
 
@@ -48,6 +52,7 @@ export class JobQueue {
   async stop(timeoutMs = 25e3) {
     this.stopped = true;
     this.queue = [];
+    for (const rec of this.lives.values()) rec.stop?.();
     if (!this.active) return true;
     let timer;
     const done = await Promise.race([
@@ -58,9 +63,20 @@ export class JobQueue {
     return done;
   }
 
-  stats() { return { active: this.active, waiting: this.queue.length }; }
+  stats() { return { active: this.active, waiting: this.queue.length, live: this.lives.size }; }
+
+  #checkIdle() { if (!this.active && !this.queue.length && !this.lives.size) this.idleWaiters.splice(0).forEach((r) => r()); }
+
+  // Pide parar la grabación de un directo (el último tramo se analiza igualmente).
+  stopLive(projectId) {
+    this.db.prepare('UPDATE projects SET live_stop=1 WHERE id=?').run(projectId);
+    this.lives.get(projectId)?.stop?.();
+  }
 
   resume() {
+    // Un directo no se puede retomar tras un reinicio: se conserva lo que ya se había procesado.
+    this.db.prepare(`UPDATE projects SET status = CASE WHEN video_path != '' THEN 'ready' ELSE 'error' END,
+      status_detail='El directo se interrumpió porque el servidor se reinició. Se conservan los clips ya creados.' WHERE status='live'`).run();
     this.db.prepare("UPDATE projects SET status='queued' WHERE status='analyzing'").run();
     this.db.prepare("UPDATE clips SET status='queued' WHERE status='rendering'").run();
     for (const p of this.db.prepare("SELECT id, video_path FROM projects WHERE status='queued'").all()) this.push(p.video_path ? 'analyze' : 'download', p.id);
@@ -76,7 +92,7 @@ export class JobQueue {
         .finally(() => {
           this.active--;
           this.#tick();
-          if (!this.active && !this.queue.length) this.idleWaiters.splice(0).forEach((r) => r());
+          this.#checkIdle();
         });
     }
   }
@@ -215,6 +231,170 @@ export class JobQueue {
     } finally {
       fs.rmSync(work, { recursive: true, force: true });
     }
+  }
+
+  // ---------- Clips en vivo ----------
+  // Graba el directo en tramos y, en cuanto se cierra cada tramo, lo analiza y genera sus mejores clips
+  // mientras el directo sigue. Corre fuera de la cola para no bloquear la generación de clips.
+  #startLive(projectId) {
+    if (this.lives.has(projectId)) return;
+    this.lives.set(projectId, {});
+    this.live(projectId)
+      .catch((e) => {
+        this.log.error(`[live ${projectId}]`, e);
+        this.db.prepare("UPDATE projects SET status=CASE WHEN video_path != '' THEN 'ready' ELSE 'error' END, status_detail=? WHERE id=?")
+          .run(`El directo se detuvo por un error: ${e.message}`.slice(0, 500), projectId);
+      })
+      .finally(() => { this.lives.get(projectId)?.stop?.(); this.lives.delete(projectId); this.#checkIdle(); });
+  }
+
+  async live(projectId) {
+    const db = this.db;
+    const get = () => db.prepare('SELECT * FROM projects WHERE id=?').get(projectId);
+    let p = get();
+    if (!p) return;
+    const dir = projectDir(this.cfg, p.user_id, p.id), cdir = path.join(dir, 'live');
+    const set = (detail) => db.prepare("UPDATE projects SET status='live', status_detail=? WHERE id=?").run(detail, projectId);
+    const chunkSec = Number(this.cfg.liveChunkSec) || p.live_chunk || 300;
+    set('Conectando con el directo…');
+    let rec;
+    try {
+      const src = await ytLiveSource(this.cfg, youtubeId(p.source_url));
+      rec = startLiveRecording(src, cdir, { chunkSec, maxSec: p.live_sec });
+    } catch (e) {
+      db.prepare("UPDATE projects SET status='error', status_detail=? WHERE id=?").run(`No se pudo conectar con el directo: ${e.message}`.slice(0, 500), projectId);
+      return;
+    }
+    this.lives.set(projectId, rec);
+    set(`En directo · grabando el primer tramo (${mmss(chunkSec)})…`);
+    let ended = null;
+    rec.done.then((r) => { ended = r; });
+    const watch = setInterval(() => { if (this.stopped || get()?.live_stop) rec.stop(); }, 2000);
+    const ctx = { done: 0, offset: 0, files: [], notes: new Set(), method: null };
+    try {
+      for (;;) {
+        if (!get()) { rec.stop(); return; } // proyecto borrado
+        const list = rec.chunks();
+        if (list.length > ctx.done) {
+          await this.#liveChunk(projectId, list[ctx.done], ctx, chunkSec);
+          ctx.done++;
+          continue;
+        }
+        if (ended) {
+          if (rec.chunks().length > ctx.done) continue;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    } finally { clearInterval(watch); }
+    p = get();
+    if (!p) return;
+    if (!ctx.done || !p.video_path) {
+      db.prepare("UPDATE projects SET status='error', status_detail=? WHERE id=?").run(`No se pudo grabar el directo: ${ended?.error || 'no llegó video'}`.slice(0, 500), projectId);
+    } else {
+      const n = db.prepare('SELECT COUNT(*) n FROM clips WHERE project_id=?').get(projectId).n;
+      db.prepare("UPDATE projects SET status='ready', status_detail=?, detection_method=? WHERE id=?")
+        .run([`Directo terminado: ${mmss(ctx.offset)} grabados y ${n} clips.`, ...ctx.notes].join(' '), ctx.method || 'audio', projectId);
+    }
+    // Limpieza: tramos y versiones anteriores del video completo.
+    for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+      if (/^source-\d+\.mp4$/.test(f) && path.join(dir, f) !== p.video_path) try { fs.rmSync(path.join(dir, f), { force: true }); } catch { /* en uso */ }
+    }
+    fs.rmSync(cdir, { recursive: true, force: true });
+  }
+
+  // Un tramo del directo: lo añade al video completo, lo transcribe, elige sus mejores momentos y los genera.
+  async #liveChunk(projectId, file, ctx, chunkSec) {
+    const db = this.db;
+    let p = db.prepare('SELECT * FROM projects WHERE id=?').get(projectId);
+    if (!p) return;
+    const user = db.prepare('SELECT * FROM users WHERE id=?').get(p.user_id);
+    const plan = userPlan(user);
+    const dir = projectDir(this.cfg, p.user_id, p.id);
+    const set = (detail) => db.prepare("UPDATE projects SET status=CASE WHEN status='live' THEN 'live' ELSE status END, status_detail=? WHERE id=?").run(detail, projectId);
+    let info;
+    try { info = await probe(file); } catch { return; } // tramo vacío o dañado
+    const offset = ctx.offset, dur = info.duration, n = ctx.done + 1;
+    ctx.files.push(file);
+    ctx.offset += dur;
+    const tag = `En directo · tramo ${n}`;
+
+    // Video completo hasta ahora (una versión nueva por tramo: los clips que se están generando siguen usando la anterior).
+    set(`${tag}: uniendo el video…`);
+    const full = path.join(dir, `source-${n}.mp4`);
+    await concatFiles(ctx.files, full);
+    const whole = await probe(full);
+    if (n === 1) await thumbnail(full, path.join(dir, 'thumb.jpg'), Math.min(3, whole.duration / 3)).catch(() => {});
+    const prev = p.video_path;
+    db.prepare('UPDATE projects SET video_path=?, thumb_path=COALESCE(thumb_path, ?), duration=?, width=?, height=?, size_bytes=? WHERE id=?')
+      .run(full, fs.existsSync(path.join(dir, 'thumb.jpg')) ? path.join(dir, 'thumb.jpg') : null, whole.duration, whole.width, whole.height, fs.statSync(full).size, projectId);
+    if (prev && prev !== full) setTimeout(() => { try { fs.rmSync(prev, { force: true }); } catch { /* aún en uso */ } }, 10 * 60e3).unref();
+    if (dur < 15) return; // final muy corto: se guarda en el video, pero no da para un clip
+
+    const st = projectSettings(p);
+    const lengths = CLIP_LENGTHS[st.length];
+    const count = Math.min(4, Math.max(1, Math.ceil(dur / ((lengths.min + lengths.max) / 2))));
+    const work = path.join(dir, 'work');
+    fs.mkdirSync(work, { recursive: true });
+    let moments = null, method = 'audio', tr = null;
+    try {
+      if (info.hasAudio) {
+        try {
+          set(`${tag}: transcribiendo…`);
+          tr = await transcribe(this.cfg, file, dur, work);
+          const all = p.transcript_json ? JSON.parse(p.transcript_json) : { segments: [], words: [] };
+          const sh = (x) => ({ ...x, start: +(x.start + offset).toFixed(2), end: +(x.end + offset).toFixed(2) });
+          all.segments = [...(all.segments || []), ...tr.segments.map(sh)];
+          all.words = [...(all.words || []), ...tr.words.map(sh)];
+          all.language = all.language || tr.language;
+          db.prepare('UPDATE projects SET transcript_json=?, language=? WHERE id=?').run(JSON.stringify(all), all.language, projectId);
+        } catch (e) {
+          ctx.notes.add(e instanceof NotConfiguredError ? 'Sin subtítulos: la transcripción no está configurada en el servidor.' : `Transcripción no disponible: ${friendlyAiError(e)}`);
+        }
+        if (tr?.segments.length) {
+          try {
+            set(`${tag}: la IA está eligiendo los mejores momentos…`);
+            moments = await selectMoments(this.cfg, tr, dur, count, lengths);
+            method = 'ai';
+          } catch (e) {
+            ctx.notes.add(e instanceof NotConfiguredError ? 'Momentos elegidos por análisis de audio.' : `Detección con IA no disponible: ${friendlyAiError(e)}`);
+          }
+        }
+        if (!moments?.length) {
+          set(`${tag}: analizando la intensidad del audio…`);
+          moments = momentsFromAudio(await audioEnergy(file, 0.5), dur, { count, clipLen: Math.min(lengths.min, Math.max(10, dur - 2)), win: 0.5 });
+          method = 'audio';
+        }
+      } else {
+        moments = [{ start: 0, end: Math.min(dur, lengths.min), title: `Tramo ${n}`, score: null, reason: 'El directo no tiene audio: inicio del tramo.' }];
+        method = 'interval';
+      }
+    } finally { fs.rmSync(work, { recursive: true, force: true }); }
+    if (method === 'ai' || !ctx.method) ctx.method = method;
+
+    p = db.prepare('SELECT * FROM projects WHERE id=?').get(projectId);
+    if (!p) return;
+    const ins = db.prepare(`INSERT INTO clips (id, project_id, user_id, title, reason, score, start_sec, end_sec, source, status, subtitles, created_at, ai_meta, layout, caption_style, caption_pos)
+                            VALUES (?,?,?,?,?,?,?,?,?,'suggested',?,?,?,?,?,?)`);
+    const ids = [];
+    db.transaction(() => {
+      for (const m of moments) {
+        const id = newId();
+        ids.push([id, m.score ?? 0]);
+        ins.run(id, projectId, p.user_id, m.title, m.reason, m.score, +(m.start + offset).toFixed(2), +(m.end + offset).toFixed(2), method,
+          st.subtitles && tr?.words.length ? 1 : 0, Date.now(),
+          m.hook || m.category || m.breakdown ? JSON.stringify({ hook: m.hook, category: m.category, breakdown: m.breakdown }) : null,
+          st.layout, st.captionStyle, st.captionPos);
+      }
+    })();
+    // Los 2 mejores de cada tramo se generan ya (hasta el máximo de clips del plan).
+    const busy = db.prepare("SELECT COUNT(*) n FROM clips WHERE project_id=? AND status IN ('done','queued','rendering')").get(projectId).n;
+    const pick = ids.sort((a, b) => b[1] - a[1]).slice(0, Math.max(0, Math.min(2, plan.maxClipsPerProject - busy))).map(([id]) => id);
+    const q = db.prepare("UPDATE clips SET status='queued', status_detail='En cola…' WHERE id=?");
+    pick.forEach((id) => q.run(id));
+    pick.forEach((id) => this.push('render', id));
+    const total = db.prepare('SELECT COUNT(*) n FROM clips WHERE project_id=?').get(projectId).n;
+    set(`En directo · ${mmss(ctx.offset)} grabados · ${total} clips · próximo tramo en ~${mmss(chunkSec)}`);
   }
 
   // Genera sin esperar al usuario los momentos sugeridos, del mejor al peor, hasta el máximo del plan.

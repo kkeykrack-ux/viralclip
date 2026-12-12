@@ -76,10 +76,46 @@ export async function ytInfo(cfg, id) {
 
 // Directo en curso: graba desde ahora durante `seconds` segundos (o hasta que termine el directo) con ffmpeg.
 export const LIVE_MINUTES = [5, 10, 15, 30, 60];
-export async function ytRecordLive(cfg, id, out, seconds, { onProgress } = {}) {
+export const LIVE_CHUNK_MINUTES = [3, 5, 10];
+
+// Dirección de la señal (HLS) del directo.
+export async function ytLiveSource(cfg, id) {
   const urls = (await runYt(cfg, ['-g', '--no-playlist', '--no-warnings', '-f', 'b[height<=1080]/b', youtubeUrl(id)], { timeoutMs: 90e3 }))
     .split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!urls.length) throw new Error('No se encontró la señal del directo.');
+  return urls[0];
+}
+
+// Clips en vivo: graba el directo sin cortes en tramos de `chunkSec` (chunk_000.mp4, chunk_001.mp4…).
+// Cada tramo terminado se apunta en list.csv. stop() termina la grabación limpiamente (cierra el último tramo).
+export function startLiveRecording(src, dir, { chunkSec, maxSec }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const listFile = path.join(dir, 'list.csv');
+  const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-i', src, '-t', String(maxSec),
+    '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
+    '-f', 'segment', '-segment_time', String(chunkSec), '-reset_timestamps', '1', '-segment_format', 'mp4',
+    '-segment_list', listFile, '-segment_list_type', 'csv', path.join(dir, 'chunk_%03d.mp4')], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+  let err = '', stopping = false;
+  p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+  const done = new Promise((resolve) => {
+    p.on('error', (e) => resolve({ ok: false, error: e.message }));
+    p.on('close', (code) => resolve({ ok: code === 0 || stopping, error: err.split('\n').filter(Boolean).pop() || `código ${code}` }));
+  });
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    try { p.stdin.write('q'); p.stdin.end(); } catch { /* ya terminó */ }
+    setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* ya terminó */ } }, 20e3).unref();
+  };
+  // Tramos ya cerrados, en orden.
+  const chunks = () => {
+    try { return fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((l) => l.split(',')[0]).filter(Boolean).map((f) => path.join(dir, f)); } catch { return []; }
+  };
+  return { done, stop, chunks };
+}
+
+export async function ytRecordLive(cfg, id, out, seconds, { onProgress } = {}) {
+  const urls = [await ytLiveSource(cfg, id)];
   fs.mkdirSync(path.dirname(out), { recursive: true });
   await new Promise((resolve, reject) => {
     const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', '-i', urls[0], '-t', String(seconds),

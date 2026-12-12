@@ -19,7 +19,7 @@ import { freeDiskMB } from './backup.js';
 import { run } from './media.js';
 import { writePostCopy, NotConfiguredError, friendlyAiError } from './ai.js';
 import { LAYOUTS, CLIP_LENGTHS, parseSettings, projectSettings } from './settings.js';
-import { LIVE_MINUTES, youtubeId, youtubeUrl, ytAvailable, ytInfo } from './youtube.js';
+import { LIVE_CHUNK_MINUTES, LIVE_MINUTES, youtubeId, youtubeUrl, ytAvailable, ytInfo } from './youtube.js';
 import crypto from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -81,7 +81,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
       plans: { free: PLANS.free, pro: PLANS.pro }, billing: BILLING,
       mail: Boolean(mailer), legal: cfg.legal,
       captionStyles: Object.fromEntries(Object.entries(CAPTION_STYLES).map(([k, v]) => [k, v.label])),
-      liveMinutes: LIVE_MINUTES,
+      liveMinutes: LIVE_MINUTES, liveChunkMinutes: LIVE_CHUNK_MINUTES,
       clipLengths: Object.fromEntries(Object.entries(CLIP_LENGTHS).map(([k, v]) => [k, v.label])),
     });
   }));
@@ -239,6 +239,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     sizeBytes: p.size_bytes, status: p.status, statusDetail: p.status_detail, detectionMethod: p.detection_method,
     hasTranscript: Boolean(p.transcript_json && JSON.parse(p.transcript_json).words?.length), language: p.language,
     createdAt: p.created_at, settings: projectSettings(p), sourceUrl: p.source_url || null, live: Boolean(p.live_sec),
+    liveMode: p.live_mode ? 'stream' : p.live_sec ? 'block' : null, liveChunk: p.live_chunk || null, liveStopping: Boolean(p.live_stop),
     thumb: p.thumb_path ? `/api/projects/${p.id}/thumb` : youtubeId(p.source_url) ? `https://i.ytimg.com/vi/${youtubeId(p.source_url)}/hqdefault.jpg` : null,
   });
   const clipOut = (c) => ({
@@ -355,8 +356,15 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     if (rejectNewVideo(req, res) !== false) return;
     const plan = userPlan(req.user);
     const info = await ytCheck(req, plan);
-    let liveSec = null;
-    if (info.live) {
+    let liveSec = null, liveChunk = null;
+    if (info.live && req.body?.liveMode === 'stream') {
+      // Clips en vivo: se graba hasta que termine el directo (máximo, lo que permite el plan) y se analiza por tramos.
+      const ch = Number(req.body?.liveChunk);
+      if (!LIVE_CHUNK_MINUTES.includes(ch)) fail(400, 'Elige cada cuántos minutos quieres clips nuevos.');
+      liveChunk = ch * 60;
+      liveSec = plan.maxDurationSec;
+      info.duration = 0;
+    } else if (info.live) {
       const min = Number(req.body?.liveMinutes);
       if (!LIVE_MINUTES.includes(min)) fail(400, 'Elige cuántos minutos del directo quieres grabar.');
       if (min * 60 > plan.maxDurationSec) fail(413, `Tu plan permite grabar hasta ${plan.maxDurationSec / 60} min.`);
@@ -365,16 +373,23 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     }
     const id = newId();
     db.transaction(() => {
-      db.prepare(`INSERT INTO projects (id, user_id, title, original_name, video_path, thumb_path, duration, width, height, size_bytes, status, status_detail, created_at, settings, source_url, live_sec)
-                  VALUES (?,?,?,?, '', NULL, ?, 0, 0, 0, 'queued', ?, ?, ?, ?, ?)`)
-        .run(id, req.user.id, info.title, info.title, info.duration, liveSec ? 'Grabando el directo…' : 'Descargando de YouTube…', Date.now(),
-          JSON.stringify(parseSettings(liveSec ? { ...req.body, from: '', to: '' } : req.body || {}, info.duration)), youtubeUrl(info.id), liveSec);
+      db.prepare(`INSERT INTO projects (id, user_id, title, original_name, video_path, thumb_path, duration, width, height, size_bytes, status, status_detail, created_at, settings, source_url, live_sec, live_mode, live_chunk)
+                  VALUES (?,?,?,?, '', NULL, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, req.user.id, info.title, info.title, info.duration, liveChunk ? 'live' : 'queued',
+          liveChunk ? 'Conectando con el directo…' : liveSec ? 'Grabando el directo…' : 'Descargando de YouTube…', Date.now(),
+          JSON.stringify(parseSettings(liveSec ? { ...req.body, from: '', to: '' } : req.body || {}, info.duration || Infinity)), youtubeUrl(info.id), liveSec, liveChunk ? 1 : null, liveChunk);
       db.prepare(`INSERT INTO usage (user_id, month_start, videos) VALUES (?,?,1)
                   ON CONFLICT(user_id, month_start) DO UPDATE SET videos = videos + 1`).run(req.user.id, monthStart());
     })();
-    queue.push('download', id);
+    queue.push(liveChunk ? 'live' : 'download', id);
     res.status(201).json({ project: projectOut(q.project.get(id, req.user.id), req.user) });
   }));
+  app.post('/api/projects/:id/live/stop', requireUser, (req, res) => {
+    const p = ownProject(req);
+    if (p.status !== 'live') fail(409, 'Este directo ya no se está grabando.');
+    queue.stopLive(p.id);
+    res.json({ ok: true });
+  });
 
   const ownProject = (req) => q.project.get(req.params.id, req.user.id) || fail(404, 'Proyecto no encontrado.');
   const ownClip = (req) => q.clip.get(req.params.id, req.user.id) || fail(404, 'Clip no encontrado.');
@@ -411,6 +426,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
 
   app.delete('/api/projects/:id', requireUser, (req, res) => {
     const p = ownProject(req);
+    if (p.status === 'live') fail(409, 'Detén primero la grabación del directo.');
     if (p.status === 'analyzing' || db.prepare("SELECT 1 FROM clips WHERE project_id=? AND status='rendering'").get(p.id)) {
       fail(409, 'Espera a que termine el procesamiento para borrar este proyecto.');
     }

@@ -167,7 +167,7 @@ test('healthz, disco lleno, copias de seguridad y apagado ordenado', async () =>
   const q = new JobQueue(db, { workerConcurrency: 1 }, { error() {} });
   assert.equal(await q.stop(100), true);
   q.push('render', 'x');
-  assert.deepEqual(q.stats(), { active: 0, waiting: 0 });
+  assert.deepEqual(q.stats(), { active: 0, waiting: 0, live: 0 });
   db.close();
 });
 

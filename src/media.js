@@ -35,6 +35,16 @@ export async function probe(file) {
   return { duration, width, height, hasAudio: Boolean(a) };
 }
 
+// Une tramos MP4 (misma codificación) en un solo archivo, sin recodificar.
+export async function concatFiles(files, out) {
+  const list = `${out}.txt`;
+  fs.writeFileSync(list, files.map((f) => `file '${path.resolve(f).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
+  try {
+    await run('ffmpeg', ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', out], { timeoutMs: 30 * 60e3 });
+  } finally { fs.rmSync(list, { force: true }); }
+  return out;
+}
+
 export async function thumbnail(input, out, atSec) {
   await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(Math.max(0, atSec)), '-i', input, '-frames:v', '1',
     '-vf', 'scale=480:-2', '-q:v', '4', out], { timeoutMs: 120e3 });
