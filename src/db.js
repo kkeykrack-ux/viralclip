@@ -122,6 +122,9 @@ const COLUMNS = [
   // Enlace de YouTube de donde vino el video (si no se subió un archivo).
   ['projects', 'source_url', 'TEXT'],
   ['projects', 'live_sec', 'INTEGER'],
+  ['projects', 'live_mode', 'INTEGER'],
+  ['projects', 'live_chunk', 'INTEGER'],
+  ['projects', 'live_stop', 'INTEGER'],
 ];
 function migrate(db) {
   for (const [table, col, type, after] of COLUMNS) {

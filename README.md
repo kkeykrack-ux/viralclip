@@ -15,7 +15,8 @@ Plataforma web que convierte videos largos en clips verticales (9:16) para TikTo
 | Recortar | El usuario ajusta inicio y fin (o usa la posición del reproductor) y crea clips manuales. |
 | Subtítulos automáticos | Subtítulos ASS estilo karaoke quemados con ffmpeg/libass, a partir de la transcripción. |
 | Enlaces de YouTube | Pega el enlace y el servidor descarga el video con yt-dlp (hasta 1080p), comprueba la duración del plan y lo analiza igual que una subida. |
-| Directos en curso | Si el enlace es un directo que se está emitiendo, se graba desde ese momento durante 5, 10, 15, 30 o 60 min (según el plan) o hasta que termine, y después se sacan los clips. |
+| Clips en vivo | Si el enlace es un directo que se está emitiendo, se graba sin cortes en tramos de 3, 5 o 10 min. En cuanto termina cada tramo se transcribe, la IA elige sus mejores momentos y se generan los 2 mejores clips, que aparecen en el proyecto (con aviso y notificación del navegador) mientras el directo sigue. Se para al terminar el directo, al pulsar «Detener directo» o al llegar al máximo del plan. |
+| Grabar un tramo de un directo | Alternativa: graba 5, 10, 15, 30 o 60 min (según el plan) y después saca todos los clips juntos. |
 | Galería de clips | Hasta 40 momentos por video, ordenados por potencial; se reproducen al pasar el ratón y se descargan o editan desde la tarjeta. |
 | Formato 9:16 | "Seguir a la persona" (por defecto: detecta caras y mueve una cámara suave; en escenas sin personas muestra el plano completo), "Plano completo", "Recortar centro" o "Fondo desenfocado". 720p (gratis) o 1080p (Pro). |
 | Vista previa y descarga | Reproductor del original para revisar fragmentos y del clip final; descarga MP4 (H.264 + AAC, `faststart`). |

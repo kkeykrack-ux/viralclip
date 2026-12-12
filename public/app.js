@@ -359,7 +359,7 @@ async function viewVerify(token) {
 const clipSig = (c) => `${c.status}|${c.renderedAt || ''}|${c.status === 'rendering' || c.status === 'queued' ? c.statusDetail || '' : ''}`;
 
 const STATUS = {
-  queued: ['En cola', 'warn'], analyzing: ['Analizando', 'warn'], ready: ['Listo', 'ok'], error: ['Error', 'err'],
+  queued: ['En cola', 'warn'], analyzing: ['Analizando', 'warn'], ready: ['Listo', 'ok'], error: ['Error', 'err'], live: ['● En directo', 'livechip'],
 };
 const LAYOUT_INFO = {
   track: ['Seguir a la persona', 'Detecta las caras y las mantiene en el centro. Sin personas, plano completo.'],
@@ -390,7 +390,7 @@ const fmtAgo = (ms) => {
 const fmtClock = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`; };
 const fmtHours = (s) => (s >= 3600 ? `${(s / 3600).toFixed(1).replace('.', ',')} h` : `${Math.round(s / 60)} min`);
 const PTABS = [['all', 'Todos'], ['ready', 'Listos'], ['busy', 'Procesando']];
-const isBusy = (p) => p.status === 'queued' || p.status === 'analyzing';
+const isBusy = (p) => p.status === 'queued' || p.status === 'analyzing' || p.status === 'live';
 const tabFilter = (tab) => (p) => tab === 'all' || (tab === 'ready' ? p.status === 'ready' : isBusy(p) || p.status === 'error');
 const tabsHtml = (tab) => `<div class="ptabs" role="tablist">${PTABS.map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${n}</button>`).join('')}</div>`;
 
@@ -551,7 +551,7 @@ async function viewNew() {
   const url = file ? URL.createObjectURL(file) : null;
   const live = Boolean(yt?.live);
   const liveOpts = (state.config.liveMinutes || [5, 10, 15, 30, 60]).filter((m) => m * 60 <= L.maxDurationSec);
-  if (live) set.liveMinutes = String(liveOpts.includes(10) ? 10 : liveOpts[liveOpts.length - 1] || 5);
+  if (live) Object.assign(set, { liveMode: 'stream', liveChunk: '5', liveMinutes: String(liveOpts.includes(10) ? 10 : liveOpts[liveOpts.length - 1] || 5) });
   let duration = live ? Number(set.liveMinutes) * 60 : yt ? yt.duration : 0;
 
   view.innerHTML = `
@@ -559,10 +559,17 @@ async function viewNew() {
     <div><h2>${esc(yt ? yt.title : file.name.replace(/\.[^.]+$/, ''))}</h2><span class="muted small" id="vinfo">${live ? `<span class="live">● EN DIRECTO</span> YouTube${yt.channel ? ` · ${esc(yt.channel)}` : ''}` : yt ? `YouTube${yt.channel ? ` · ${esc(yt.channel)}` : ''} · ${fmtDur(yt.duration)}` : `${fmtMB(file.size)} · leyendo video…`}</span></div></div>
   <div class="cfg">
     <div class="cfg-main">
-      ${live ? `<section class="card sec livesec"><h3><span class="live">● EN DIRECTO</span> Grabar el directo</h3>
-        <p class="muted small">Este video se está emitiendo ahora. VIRALCLIP grabará desde este momento los minutos que elijas (o hasta que termine el directo) y después sacará los clips. Puedes cerrar la página mientras graba.</p>
-        <div class="seg" data-k="liveMinutes">${liveOpts.map((m) => `<button data-v="${m}">${m} min</button>`).join('')}</div>
-        ${liveOpts.length < 5 ? `<p class="small muted" style="margin:8px 0 0">Con Pro puedes grabar hasta 60 min. <a href="#/planes">Ver planes</a></p>` : ''}</section>` : ''}
+      ${live ? `<section class="card sec livesec"><h3><span class="live">● EN DIRECTO</span> Este video se está emitiendo ahora</h3>
+        <div class="lmodes">
+          <button class="lmode" data-lmode="stream"><b>⚡ Clips en vivo <em>Recomendado</em></b><span class="muted small">Mientras el directo sigue, VIRALCLIP te va enviando los mejores clips de cada tramo, ya generados.</span></button>
+          <button class="lmode" data-lmode="block"><b>⏺ Grabar un tramo</b><span class="muted small">Graba los minutos que elijas y después saca todos los clips juntos.</span></button>
+        </div>
+        <div id="lstream"><label>Clips nuevos cada</label>
+          <div class="seg" data-k="liveChunk">${(state.config.liveChunkMinutes || [3, 5, 10]).map((m) => `<button data-v="${m}">${m} min</button>`).join('')}</div>
+          <p class="small muted" style="margin:8px 0 0">Graba hasta que termine el directo o lo detengas (máximo ${L.maxDurationSec / 60} min con tu plan). De cada tramo se generan los 2 mejores clips${L.maxClipsPerProject < 40 ? `, hasta ${L.maxClipsPerProject} en total con tu plan` : ''}.</p></div>
+        <div id="lblock"><label>Minutos a grabar</label>
+          <div class="seg" data-k="liveMinutes">${liveOpts.map((m) => `<button data-v="${m}">${m} min</button>`).join('')}</div>
+          ${liveOpts.length < 5 ? `<p class="small muted" style="margin:8px 0 0">Con Pro puedes grabar hasta 60 min. <a href="#/planes">Ver planes</a></p>` : ''}</div></section>` : ''}
       <section class="card sec"><h3>Modelo de IA</h3>
         <p class="muted small">VIRALCLIP IA lee la transcripción completa y elige los momentos con más gancho, con título y puntuación:</p>
         <div class="chips">${['Humor', 'Drama', 'Momento clave', 'Se le escapó', 'Revelación', 'Historia', 'Consejo', 'Frase citable'].map((c) => `<span class="chip">${c}</span>`).join('')}</div></section>
@@ -602,6 +609,8 @@ async function viewNew() {
   const paint = () => {
     view.querySelectorAll('.seg').forEach((g) => g.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(set[g.dataset.k] === b.dataset.v))));
     view.querySelectorAll('[data-style]').forEach((b) => b.setAttribute('aria-pressed', String(set.captionStyle === b.dataset.style)));
+    view.querySelectorAll('[data-lmode]').forEach((b) => b.setAttribute('aria-pressed', String(set.liveMode === b.dataset.lmode)));
+    if (live) { $('#lstream').hidden = set.liveMode !== 'stream'; $('#lblock').hidden = set.liveMode !== 'block'; }
     view.querySelectorAll('[data-layout]').forEach((b) => b.setAttribute('aria-pressed', String(set.layout === b.dataset.layout)));
     $('#subs').checked = set.subtitles; $('#auto').checked = set.autoRender;
     $('#subopts').classList.toggle('off', !set.subtitles);
@@ -614,7 +623,7 @@ async function viewNew() {
     const from = parseTime($('#from').value) || 0, to = parseTime($('#to').value) || duration;
     if (duration) { $('#rfill').style.left = `${(from / duration) * 100}%`; $('#rfill').style.right = `${100 - (to / duration) * 100}%`; }
     $('#sum').innerHTML = [
-      ...(live ? [['Grabación', `${set.liveMinutes} min del directo`]] : []),
+      ...(live ? [['Directo', set.liveMode === 'stream' ? `Clips en vivo · cada ${set.liveChunk} min` : `Grabar ${set.liveMinutes} min`]] : []),
       ['Duración', lengths[set.length]],
       ...(live ? [] : [['Tramo', duration ? `${fmtTime(from).replace(/\.\d$/, '')} – ${fmtTime(to).replace(/\.\d$/, '')}` : '—']]),
       ['Subtítulos', set.subtitles ? `${styles[set.captionStyle] || set.captionStyle} · ${set.captionPos === 'middle' ? 'centro' : 'abajo'}` : 'No'],
@@ -633,6 +642,7 @@ async function viewNew() {
   });
   view.querySelectorAll('[data-style]').forEach((b) => { b.onclick = () => { set.captionStyle = b.dataset.style; set.subtitles = true; paint(); }; });
   view.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { set.layout = b.dataset.layout; paint(); }; });
+  view.querySelectorAll('[data-lmode]').forEach((b) => { b.onclick = () => { set.liveMode = b.dataset.lmode; paint(); }; });
   $('#subs').onchange = (e) => { set.subtitles = e.target.checked; paint(); };
   $('#auto').onchange = (e) => { set.autoRender = e.target.checked; paint(); };
   ['#from', '#to'].forEach((id) => { $(id).oninput = paint; });
@@ -656,7 +666,11 @@ async function viewNew() {
     if (Number.isNaN(from) || Number.isNaN(to)) return err('Escribe el tramo como minutos:segundos, por ejemplo 1:30.');
     if (duration && to - from < 10) return err('El tramo debe durar al menos 10 segundos.');
     const settings = { ...set, from: from || '', to: duration && to < duration - 1.5 ? to : '' };
-    if (live) { settings.from = ''; settings.to = ''; }
+    if (live) {
+      settings.from = ''; settings.to = '';
+      // Para avisar con una notificación cada vez que llegue un clip nuevo.
+      if (set.liveMode === 'stream' && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+    }
     if (yt) createFromLink(state.newFile.url, settings); else uploadFile(file, settings);
   };
 }
@@ -808,6 +822,14 @@ function processingCard(p) {
   const yt = Boolean(p.sourceUrl);
   const stage = /descargando/.test(d) ? 0 : p.status === 'queued' && !yt ? 1 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : yt && p.status === 'queued' ? 0 : 1;
   const rec = (d.match(/(\d+)%/) || [])[1];
+  if (p.liveMode === 'stream') {
+    const stg = /conectando/.test(d) ? 0 : /primer tramo/.test(d) ? 1 : 2;
+    const html = processingSteps(p, stg, ['Conectando con el directo', `Grabando el primer tramo (${Math.round((p.liveChunk || 300) / 60)} min)`, 'Eligiendo los mejores momentos y generando los clips'],
+      'Cuando termine el primer tramo, los clips irán apareciendo aquí mientras el directo sigue. Puedes salir de esta página.');
+    return html.replace('<h3>Tu video se está procesando</h3>', '<h3><span class="live">● EN DIRECTO</span> Clips en vivo</h3>')
+      .replace(/<li class="[^"]*">(Generar los clips automáticamente|Los clips se generan cuando tú elijas)<\/li>/, '')
+      .replace('</ol>', '</ol><button class="btn sm" id="stoplive" style="justify-self:start">■ Detener directo</button>');
+  }
   if (p.live) {
     const stg = /grabando/.test(d) || p.status === 'queued' ? 0 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : 1;
     return processingSteps(p, stg, [`Grabando el directo${rec ? ` (${rec}%)` : ''}`, 'Preparando el video', 'Transcribiendo el audio', 'Eligiendo los mejores momentos'], 'Puedes salir de esta página: la grabación y el análisis siguen en el servidor.');
@@ -825,7 +847,7 @@ function processingSteps(p, stage, steps, note) {
     <ol class="psteps">${steps.map((t, i) => `<li class="${i < stage ? 'done' : i === stage ? 'now' : ''}">${t}</li>`).join('')}
       <li class="${s.autoRender ? '' : 'skip'}">${s.autoRender ? 'Generar los clips automáticamente' : 'Los clips se generan cuando tú elijas'}</li></ol>
     <ul class="sum">${[
-      ['Duración de clips', lengths[s.length] || '—'], [p.live ? 'Grabación' : 'Tramo', p.live ? `${Math.round(p.duration / 60)} min del directo` : tramo],
+      ['Duración de clips', lengths[s.length] || '—'], [p.live ? 'Grabación' : 'Tramo', p.liveMode === 'stream' ? 'Hasta que termine el directo' : p.live ? `${Math.round(p.duration / 60)} min del directo` : tramo],
       ['Subtítulos', s.subtitles ? `${styles[s.captionStyle] || s.captionStyle} · ${s.captionPos === 'middle' ? 'centro' : 'abajo'}` : 'No'],
       ['Encuadre', LAYOUT_INFO[s.layout]?.[0] || '—'],
     ].map(([k, v]) => `<li><span class="muted">${k}</span><b>${esc(v)}</b></li>`).join('')}</ul>
@@ -839,16 +861,17 @@ async function viewProject(id) {
     view.innerHTML = `<div class="card empty">${esc(e.message)} <a href="#/panel">Volver</a></div>`; return;
   }
   const { project: p, clips } = data;
-  const busy = p.status === 'queued' || p.status === 'analyzing';
+  const liveNow = p.status === 'live';
+  const busy = p.status === 'queued' || p.status === 'analyzing' || (liveNow && !p.width);
   const existing = $('#player');
   const keepPlayer = existing && existing.dataset.id === p.id;
 
   const head = `<div class="proj-head">
     <div><a class="small muted" href="#/proyectos">← Mis proyectos</a><h2 style="margin-top:6px">${esc(p.title)}</h2>
-      <p class="muted small" style="margin:0">${[fmtDur(p.duration), p.width ? `${p.width}×${p.height}` : '', p.sizeBytes ? fmtMB(p.sizeBytes) : '',
+      <p class="muted small" style="margin:0">${[p.duration ? fmtDur(p.duration) : '', p.width ? `${p.width}×${p.height}` : '', p.sizeBytes ? fmtMB(p.sizeBytes) : '',
         p.sourceUrl ? `<a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener">${p.live ? 'Directo de YouTube' : 'YouTube'}</a>` : '', fmtDate(p.createdAt)].filter(Boolean).join(' · ')}</p>
       ${p.expiresAt ? `<p class="small" style="margin:4px 0 0;color:var(--warn)">Plan Gratis: este proyecto se eliminará el ${fmtDate(p.expiresAt)}. Descarga tus clips o <a href="#/planes">pásate a Pro</a> para conservarlo.</p>` : ''}</div>
-    <div class="actions"><button class="btn sm" id="renp">Renombrar</button><button class="btn danger sm" id="delp" ${busy ? 'disabled' : ''}>Eliminar proyecto</button></div></div>`;
+    <div class="actions"><button class="btn sm" id="renp">Renombrar</button><button class="btn danger sm" id="delp" ${busy || liveNow ? 'disabled' : ''}>Eliminar proyecto</button></div></div>`;
 
   if (busy || p.status === 'error') {
     view.innerHTML = head + (busy
@@ -856,9 +879,11 @@ async function viewProject(id) {
       : `<div class="card"><p class="notice">${esc(p.statusDetail)}</p>${canRetryAI(p) ? '<button class="btn primary sm" id="reai">↻ Reintentar análisis</button>' : ''}</div>`);
     bindDeleteProject(p);
     bindRetryAI(p);
+    bindStopLive(p);
     if (busy) schedule(() => viewProject(id), 2500);
     return;
   }
+  notifyNewClips(p, clips);
 
   // El momento con mejor puntuación de la IA lleva la etiqueta «Mejor momento».
   const best = clips.filter((c) => c.ai && c.score).sort((a, b) => b.score - a.score)[0];
@@ -877,6 +902,10 @@ async function viewProject(id) {
     });
     gal.querySelectorAll('.gclip').forEach((el) => { if (!clips.some((c) => c.id === el.dataset.id)) el.remove(); });
     $('#gcount').textContent = `${clips.length} clips · ordenados por potencial`;
+    const lb = $('#livebar');
+    if (lb && liveNow) { lb.outerHTML = liveBar(p); bindStopLive(p); }
+    else if (lb) { lb.remove(); toast('El directo terminó. Ya tienes todos los clips.'); route(); return; }
+    else if (liveNow) { route(); return; }
     // Solo reemplaza las tarjetas cuyo estado cambió: no interrumpe la reproducción ni lo que el usuario esté editando.
     const list = $('#cliplist');
     const sig = clipSig;
@@ -890,8 +919,8 @@ async function viewProject(id) {
       if (el) el.replaceWith(tmp.firstElementChild); else list.append(tmp.firstElementChild);
     }
   } else {
-    view.innerHTML = head + `
-    ${p.statusDetail || canRetryAI(p) ? `<div class="notice info retry">${p.statusDetail ? `<span>${esc(p.statusDetail)}</span>` : '<span>Estos momentos se eligieron por análisis de audio.</span>'}${canRetryAI(p) ? '<button class="btn sm" id="reai">✦ Reintentar con IA</button>' : ''}</div>` : ''}
+    view.innerHTML = head + (liveNow ? liveBar(p) : '') + `
+    ${!liveNow && (p.statusDetail || canRetryAI(p)) ? `<div class="notice info retry">${p.statusDetail ? `<span>${esc(p.statusDetail)}</span>` : '<span>Estos momentos se eligieron por análisis de audio.</span>'}${canRetryAI(p) ? '<button class="btn sm" id="reai">✦ Reintentar con IA</button>' : ''}</div>` : ''}
     <div class="viewbar"><div class="seg" id="vmode"><button data-v="grid">▦ Galería</button><button data-v="list">✂ Editar</button></div>
       <span class="small muted" id="gcount">${clips.length} clips · ordenados por potencial</span><span style="flex:1"></span><span id="zipbox"></span></div>
     <div class="gallery" id="gallery">${clips.length ? sorted.map((c, i) => galleryCard(c, p, i)).join('') : '<div class="card empty">No hay momentos todavía.</div>'}</div>
@@ -921,11 +950,45 @@ async function viewProject(id) {
     bindGallery(p);
     bindDeleteProject(p);
     bindRetryAI(p);
+    bindStopLive(p);
   }
   const zb = $('#zipbox');
   const nDone = clips.filter((c) => c.status === 'done').length;
   if (zb) zb.innerHTML = nDone > 1 ? `<a class="btn sm" href="/api/projects/${esc(p.id)}/clips.zip">Descargar todos (${nDone}) · ZIP</a>` : '';
   if (clips.some((c) => c.status === 'queued' || c.status === 'rendering')) schedule(() => viewProject(id), 1500);
+  else if (liveNow) schedule(() => viewProject(id), 4000);
+}
+
+// ---------- Clips en vivo ----------
+function liveBar(p) {
+  return `<div class="card livebar" id="livebar"><span class="live">● EN DIRECTO</span>
+    <div><b>Clips en vivo${p.liveChunk ? ` · un tramo cada ${Math.round(p.liveChunk / 60)} min` : ''}</b><span class="small muted">${esc(p.statusDetail || 'Grabando…')}</span></div>
+    <button class="btn sm" id="stoplive" ${p.liveStopping ? 'disabled' : ''}>${p.liveStopping ? 'Deteniendo…' : '■ Detener directo'}</button></div>`;
+}
+function bindStopLive(p) {
+  const b = $('#stoplive');
+  if (!b) return;
+  b.onclick = async () => {
+    if (!(await confirmBox('¿Detener el directo?', 'Se deja de grabar. El último tramo se analiza igualmente y conservas todos los clips.', 'Detener'))) return;
+    b.disabled = true; b.textContent = 'Deteniendo…';
+    try { await api('POST', `/api/projects/${p.id}/live/stop`); toast('Deteniendo el directo: se procesa el último tramo.'); } catch (e) { toast(e.message, true); b.disabled = false; }
+  };
+}
+// Avisa (en la página y con una notificación del navegador) de cada clip nuevo que termina de generarse.
+const seenClips = new Map(); // id de proyecto → ids de clips ya listos
+function notifyNewClips(p, clips) {
+  const done = clips.filter((c) => c.status === 'done');
+  const seen = seenClips.get(p.id);
+  seenClips.set(p.id, new Set(done.map((c) => c.id)));
+  if (!seen || !(p.status === 'live' || p.liveMode === 'stream')) return;
+  for (const c of done.filter((x) => !seen.has(x.id))) {
+    toast(`🎬 Nuevo clip listo: ${c.title}${c.score ? ` (${c.score})` : ''}`);
+    try {
+      if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
+        new Notification('VIRALCLIP · nuevo clip del directo', { body: c.title, icon: '/logo.svg', tag: c.id });
+      }
+    } catch { /* algunos navegadores no permiten notificaciones aquí */ }
+  }
 }
 
 // Reintentar con IA: tras un error, o si los momentos salieron del análisis de audio porque la IA falló.
