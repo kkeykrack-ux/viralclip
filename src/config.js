@@ -54,7 +54,8 @@ export function getConfig(env = process.env) {
     groq: {
       apiKey: env.GROQ_API_KEY || '',
       baseURL: (env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
-      transcribeModel: env.GROQ_TRANSCRIBE_MODEL || 'whisper-large-v3-turbo',
+      // whisper-large-v3 (no «turbo»): más preciso en español y con música de fondo.
+      transcribeModel: env.GROQ_TRANSCRIBE_MODEL || 'whisper-large-v3',
       chatModel: env.GROQ_CHAT_MODEL || 'openai/gpt-oss-120b',
     },
     smtp: {

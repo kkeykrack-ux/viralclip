@@ -71,21 +71,26 @@ export function wordsFromSegments(segments) {
   return out;
 }
 
-export async function transcribe(cfg, videoFile, duration, workDir, language) {
+// start: segundo del archivo donde empieza el tramo (los tiempos devueltos son relativos a ese punto).
+export async function transcribe(cfg, videoFile, duration, workDir, language, { start = 0 } = {}) {
   const prov = transcriber(cfg);
   if (!prov) throw new NotConfiguredError('Transcripción no configurada (falta OPENAI_API_KEY o GROQ_API_KEY).');
   const words = [], segments = [];
   let lang = language || null;
   for (let off = 0; off < duration; off += CHUNK_SEC) {
     const part = path.join(workDir, `audio_${off}.mp3`);
-    await extractAudio(videoFile, part, { start: off, duration: Math.min(CHUNK_SEC, duration - off) });
+    await extractAudio(videoFile, part, { start: start + off, duration: Math.min(CHUNK_SEC, duration - off) });
     try {
       const res = await transcribeFile(prov, part, language);
       lang = lang || res.language || null;
-      const segs = (res.segments || []).map((s) => ({ start: +(s.start + off).toFixed(2), end: +(s.end + off).toFixed(2), text: String(s.text).trim() }));
+      // Fuera las frases inventadas: con música o ruido, Whisper repite frases o escribe texto donde nadie habla.
+      const fake = (res.segments || []).filter(hallucinated);
+      const isFake = (t) => fake.some((s) => t >= s.start - 0.05 && t <= s.end + 0.05);
+      const segs = (res.segments || []).filter((s) => !hallucinated(s))
+        .map((s) => ({ start: +(s.start + off).toFixed(2), end: +(s.end + off).toFixed(2), text: String(s.text).trim() }));
       segments.push(...segs);
       if (res.words?.length) {
-        for (const w of res.words) words.push({ word: String(w.word), start: +(w.start + off).toFixed(2), end: +(w.end + off).toFixed(2) });
+        for (const w of res.words) if (!isFake(w.start)) words.push({ word: String(w.word), start: +(w.start + off).toFixed(2), end: +(w.end + off).toFixed(2) });
       } else {
         words.push(...wordsFromSegments(segs));
       }
@@ -94,6 +99,14 @@ export async function transcribe(cfg, videoFile, duration, workDir, language) {
     }
   }
   return { language: lang, words, segments };
+}
+
+// Frase que Whisper probablemente se ha inventado: casi seguro que no hay voz, o texto muy repetitivo.
+export function hallucinated(s) {
+  if (!String(s.text || '').trim()) return true;
+  if (s.no_speech_prob > 0.6 && s.avg_logprob < -0.8) return true;
+  if (s.compression_ratio > 2.6) return true;
+  return false;
 }
 
 export const CATEGORIES = ['Humor', 'Drama', 'Momento clave', 'Se le escapó', 'Revelación', 'Historia', 'Consejo', 'Frase citable'];
