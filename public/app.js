@@ -549,19 +549,26 @@ async function viewNew() {
   const styles = state.config.captionStyles || {};
   const set = { length: 'auto', layout: 'track', subtitles: true, captionStyle: styles[localStorage.getItem('vc.style')] ? localStorage.getItem('vc.style') : 'karaoke', captionPos: 'bottom', autoRender: true, ...(preset || {}) };
   const url = file ? URL.createObjectURL(file) : null;
-  let duration = yt ? yt.duration : 0;
+  const live = Boolean(yt?.live);
+  const liveOpts = (state.config.liveMinutes || [5, 10, 15, 30, 60]).filter((m) => m * 60 <= L.maxDurationSec);
+  if (live) set.liveMinutes = String(liveOpts.includes(10) ? 10 : liveOpts[liveOpts.length - 1] || 5);
+  let duration = live ? Number(set.liveMinutes) * 60 : yt ? yt.duration : 0;
 
   view.innerHTML = `
   <div class="cfg-head"><a class="back" href="#/panel" aria-label="Volver">←</a>
-    <div><h2>${esc(yt ? yt.title : file.name.replace(/\.[^.]+$/, ''))}</h2><span class="muted small" id="vinfo">${yt ? `YouTube${yt.channel ? ` · ${esc(yt.channel)}` : ''} · ${fmtDur(yt.duration)}` : `${fmtMB(file.size)} · leyendo video…`}</span></div></div>
+    <div><h2>${esc(yt ? yt.title : file.name.replace(/\.[^.]+$/, ''))}</h2><span class="muted small" id="vinfo">${live ? `<span class="live">● EN DIRECTO</span> YouTube${yt.channel ? ` · ${esc(yt.channel)}` : ''}` : yt ? `YouTube${yt.channel ? ` · ${esc(yt.channel)}` : ''} · ${fmtDur(yt.duration)}` : `${fmtMB(file.size)} · leyendo video…`}</span></div></div>
   <div class="cfg">
     <div class="cfg-main">
+      ${live ? `<section class="card sec livesec"><h3><span class="live">● EN DIRECTO</span> Grabar el directo</h3>
+        <p class="muted small">Este video se está emitiendo ahora. VIRALCLIP grabará desde este momento los minutos que elijas (o hasta que termine el directo) y después sacará los clips. Puedes cerrar la página mientras graba.</p>
+        <div class="seg" data-k="liveMinutes">${liveOpts.map((m) => `<button data-v="${m}">${m} min</button>`).join('')}</div>
+        ${liveOpts.length < 5 ? `<p class="small muted" style="margin:8px 0 0">Con Pro puedes grabar hasta 60 min. <a href="#/planes">Ver planes</a></p>` : ''}</section>` : ''}
       <section class="card sec"><h3>Modelo de IA</h3>
         <p class="muted small">VIRALCLIP IA lee la transcripción completa y elige los momentos con más gancho, con título y puntuación:</p>
         <div class="chips">${['Humor', 'Drama', 'Momento clave', 'Se le escapó', 'Revelación', 'Historia', 'Consejo', 'Frase citable'].map((c) => `<span class="chip">${c}</span>`).join('')}</div></section>
       <section class="card sec"><h3>Duración de los clips</h3>
         <div class="seg" data-k="length">${Object.entries(lengths).map(([k, v]) => `<button data-v="${k}">${esc(v)}</button>`).join('')}</div></section>
-      <section class="card sec"><h3>Marco de tiempo</h3><p class="muted small">Procesa solo una parte del video (por ejemplo, sin la introducción).</p>
+      <section class="card sec"${live ? ' hidden' : ''}><h3>Marco de tiempo</h3><p class="muted small">Procesa solo una parte del video (por ejemplo, sin la introducción).</p>
         <div class="range"><div><label for="from">Desde</label><input id="from" value="0:00" inputmode="decimal"></div>
           <div class="rbar"><div id="rfill"></div></div>
           <div><label for="to">Hasta</label><input id="to" value="" inputmode="decimal"></div></div></section>
@@ -607,14 +614,23 @@ async function viewNew() {
     const from = parseTime($('#from').value) || 0, to = parseTime($('#to').value) || duration;
     if (duration) { $('#rfill').style.left = `${(from / duration) * 100}%`; $('#rfill').style.right = `${100 - (to / duration) * 100}%`; }
     $('#sum').innerHTML = [
+      ...(live ? [['Grabación', `${set.liveMinutes} min del directo`]] : []),
       ['Duración', lengths[set.length]],
-      ['Tramo', duration ? `${fmtTime(from).replace(/\.\d$/, '')} – ${fmtTime(to).replace(/\.\d$/, '')}` : '—'],
+      ...(live ? [] : [['Tramo', duration ? `${fmtTime(from).replace(/\.\d$/, '')} – ${fmtTime(to).replace(/\.\d$/, '')}` : '—']]),
       ['Subtítulos', set.subtitles ? `${styles[set.captionStyle] || set.captionStyle} · ${set.captionPos === 'middle' ? 'centro' : 'abajo'}` : 'No'],
       ['Encuadre', LAYOUT_INFO[set.layout][0]],
       ['Calidad', `${L.resolution}p${L.watermark ? ' con marca de agua' : ''}`],
     ].map(([k, v]) => `<li><span class="muted">${k}</span><b>${esc(v)}</b></li>`).join('');
   };
-  view.querySelectorAll('.seg').forEach((g) => { g.onclick = (e) => { const b = e.target.closest('button'); if (b) { set[g.dataset.k] = b.dataset.v; paint(); } }; });
+  view.querySelectorAll('.seg').forEach((g) => {
+    g.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      set[g.dataset.k] = b.dataset.v;
+      if (g.dataset.k === 'liveMinutes') { duration = Number(b.dataset.v) * 60; $('#to').value = fmtTime(duration).replace(/\.\d$/, ''); }
+      paint();
+    };
+  });
   view.querySelectorAll('[data-style]').forEach((b) => { b.onclick = () => { set.captionStyle = b.dataset.style; set.subtitles = true; paint(); }; });
   view.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { set.layout = b.dataset.layout; paint(); }; });
   $('#subs').onchange = (e) => { set.subtitles = e.target.checked; paint(); };
@@ -640,6 +656,7 @@ async function viewNew() {
     if (Number.isNaN(from) || Number.isNaN(to)) return err('Escribe el tramo como minutos:segundos, por ejemplo 1:30.');
     if (duration && to - from < 10) return err('El tramo debe durar al menos 10 segundos.');
     const settings = { ...set, from: from || '', to: duration && to < duration - 1.5 ? to : '' };
+    if (live) { settings.from = ''; settings.to = ''; }
     if (yt) createFromLink(state.newFile.url, settings); else uploadFile(file, settings);
   };
 }
@@ -790,7 +807,16 @@ function processingCard(p) {
   const d = (p.statusDetail || '').toLowerCase();
   const yt = Boolean(p.sourceUrl);
   const stage = /descargando/.test(d) ? 0 : p.status === 'queued' && !yt ? 1 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : yt && p.status === 'queued' ? 0 : 1;
+  const rec = (d.match(/(\d+)%/) || [])[1];
+  if (p.live) {
+    const stg = /grabando/.test(d) || p.status === 'queued' ? 0 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : 1;
+    return processingSteps(p, stg, [`Grabando el directo${rec ? ` (${rec}%)` : ''}`, 'Preparando el video', 'Transcribiendo el audio', 'Eligiendo los mejores momentos'], 'Puedes salir de esta página: la grabación y el análisis siguen en el servidor.');
+  }
   const steps = [yt ? `Descargando de YouTube${(d.match(/(\d+)%/) || [])[1] ? ` (${d.match(/(\d+)%/)[1]}%)` : ''}` : 'Video subido', 'Preparando el video', 'Transcribiendo el audio', 'Eligiendo los mejores momentos'];
+  return processingSteps(p, stage, steps, 'Puedes salir de esta página: el análisis sigue en el servidor.');
+}
+
+function processingSteps(p, stage, steps, note) {
   const s = p.settings || {};
   const lengths = state.config.clipLengths || {}, styles = state.config.captionStyles || {};
   const tramo = s.from || s.to ? `${fmtTime(s.from || 0).replace(/\.\d$/, '')} – ${fmtTime(s.to || p.duration).replace(/\.\d$/, '')}` : 'Video completo';
@@ -799,11 +825,11 @@ function processingCard(p) {
     <ol class="psteps">${steps.map((t, i) => `<li class="${i < stage ? 'done' : i === stage ? 'now' : ''}">${t}</li>`).join('')}
       <li class="${s.autoRender ? '' : 'skip'}">${s.autoRender ? 'Generar los clips automáticamente' : 'Los clips se generan cuando tú elijas'}</li></ol>
     <ul class="sum">${[
-      ['Duración de clips', lengths[s.length] || '—'], ['Tramo', tramo],
+      ['Duración de clips', lengths[s.length] || '—'], [p.live ? 'Grabación' : 'Tramo', p.live ? `${Math.round(p.duration / 60)} min del directo` : tramo],
       ['Subtítulos', s.subtitles ? `${styles[s.captionStyle] || s.captionStyle} · ${s.captionPos === 'middle' ? 'centro' : 'abajo'}` : 'No'],
       ['Encuadre', LAYOUT_INFO[s.layout]?.[0] || '—'],
     ].map(([k, v]) => `<li><span class="muted">${k}</span><b>${esc(v)}</b></li>`).join('')}</ul>
-    <p class="muted small" style="margin:0">Puedes salir de esta página: el análisis sigue en el servidor.</p></div>`;
+    <p class="muted small" style="margin:0">${note}</p></div>`;
 }
 
 async function viewProject(id) {
@@ -820,7 +846,7 @@ async function viewProject(id) {
   const head = `<div class="proj-head">
     <div><a class="small muted" href="#/proyectos">← Mis proyectos</a><h2 style="margin-top:6px">${esc(p.title)}</h2>
       <p class="muted small" style="margin:0">${[fmtDur(p.duration), p.width ? `${p.width}×${p.height}` : '', p.sizeBytes ? fmtMB(p.sizeBytes) : '',
-        p.sourceUrl ? `<a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener">YouTube</a>` : '', fmtDate(p.createdAt)].filter(Boolean).join(' · ')}</p>
+        p.sourceUrl ? `<a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener">${p.live ? 'Directo de YouTube' : 'YouTube'}</a>` : '', fmtDate(p.createdAt)].filter(Boolean).join(' · ')}</p>
       ${p.expiresAt ? `<p class="small" style="margin:4px 0 0;color:var(--warn)">Plan Gratis: este proyecto se eliminará el ${fmtDate(p.expiresAt)}. Descarga tus clips o <a href="#/planes">pásate a Pro</a> para conservarlo.</p>` : ''}</div>
     <div class="actions"><button class="btn sm" id="renp">Renombrar</button><button class="btn danger sm" id="delp" ${busy ? 'disabled' : ''}>Eliminar proyecto</button></div></div>`;
 

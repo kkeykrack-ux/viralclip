@@ -7,7 +7,7 @@ import { transcribe, selectMoments, NotConfiguredError, friendlyAiError } from '
 import { PLANS, userPlan } from './plans.js';
 import { analyzeFraming, planFraming } from './framing.js';
 import { CLIP_LENGTHS, projectSettings } from './settings.js';
-import { ytDownload, youtubeId } from './youtube.js';
+import { ytDownload, ytRecordLive, youtubeId } from './youtube.js';
 import { newId } from './util.js';
 
 export function projectDir(cfg, userId, projectId) {
@@ -90,11 +90,19 @@ export class JobQueue {
     const dir = projectDir(this.cfg, p.user_id, p.id);
     const tmp = path.join(dir, 'download');
     try {
-      set('analyzing', 'Descargando de YouTube…');
-      let last = -5;
-      const file = await ytDownload(this.cfg, youtubeId(p.source_url), tmp, {
-        onProgress: (pct) => { if (pct - last >= 2 || pct >= 100) { last = pct; set('analyzing', `Descargando de YouTube… ${Math.floor(pct)}%`); } },
-      });
+      let last = -5, file;
+      if (p.live_sec) {
+        const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+        set('analyzing', `Grabando el directo… 0:00 de ${mmss(p.live_sec)}`);
+        file = await ytRecordLive(this.cfg, youtubeId(p.source_url), path.join(tmp, 'live.mp4'), p.live_sec, {
+          onProgress: (s) => { if (s - last >= 5) { last = s; set('analyzing', `Grabando el directo… ${mmss(s)} de ${mmss(p.live_sec)} (${Math.floor((s / p.live_sec) * 100)}%)`); } },
+        });
+      } else {
+        set('analyzing', 'Descargando de YouTube…');
+        file = await ytDownload(this.cfg, youtubeId(p.source_url), tmp, {
+          onProgress: (pct) => { if (pct - last >= 2 || pct >= 100) { last = pct; set('analyzing', `Descargando de YouTube… ${Math.floor(pct)}%`); } },
+        });
+      }
       const dest = path.join(dir, `source${path.extname(file)}`);
       fs.renameSync(file, dest);
       const info = await probe(dest);
@@ -103,7 +111,7 @@ export class JobQueue {
       db.prepare('UPDATE projects SET video_path=?, thumb_path=?, duration=?, width=?, height=?, size_bytes=? WHERE id=?')
         .run(dest, fs.existsSync(thumb) ? thumb : null, info.duration, info.width, info.height, fs.statSync(dest).size, projectId);
     } catch (e) {
-      set('error', `No se pudo descargar el video de YouTube: ${e.message}`.slice(0, 500));
+      set('error', `${p.live_sec ? 'No se pudo grabar el directo' : 'No se pudo descargar el video de YouTube'}: ${e.message}`.slice(0, 500));
       return;
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
