@@ -405,6 +405,17 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   const reanalyzeLimit = rateLimit({ windowMs: 10 * 60e3, max: 5 });
   app.post('/api/projects/:id/reanalyze', requireUser, reanalyzeLimit, (req, res) => {
     const p = ownProject(req);
+    // Directo que falló antes de grabar nada: se vuelve a conectar.
+    if (p.live_sec && p.status === 'error' && !p.video_path) {
+      if (p.live_mode) {
+        db.prepare("UPDATE projects SET status='live', status_detail='Conectando con el directo…', live_stop=0 WHERE id=?").run(p.id);
+        queue.push('live', p.id);
+      } else {
+        db.prepare("UPDATE projects SET status='queued', status_detail='En cola…' WHERE id=?").run(p.id);
+        queue.push('download', p.id);
+      }
+      return res.json({ project: projectOut(db.prepare('SELECT * FROM projects WHERE id=?').get(p.id), req.user) });
+    }
     if (!aiStatus(cfg).momentsAI && !aiStatus(cfg).transcription) fail(503, 'La IA no está configurada en este servidor.');
     if (p.status === 'queued' || p.status === 'analyzing') fail(409, 'Este video ya se está analizando.');
     if (p.status === 'ready' && p.detection_method === 'ai') fail(409, 'Los momentos de este video ya los eligió la IA.');

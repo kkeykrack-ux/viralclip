@@ -152,3 +152,24 @@ test('Clips en vivo: el primer tramo es corto y los demás del tamaño elegido',
   assert.deepEqual(liveCuts(90, 300, 600), [90, 390]);
   assert.deepEqual(liveCuts(90, 180, 60), []);
 });
+
+test('Clips en vivo: si falla la conexión se explica y se puede volver a conectar', async () => {
+  fs.rmSync(path.join(os.tmpdir(), 'vc-fake-nf-httpswwwyoutubecomwatchvendirectoNF1'), { force: true });
+  const live = await startApp({ YTDLP_PATH: ctx.cfg.ytdlpPath, LIVE_CHUNK_SEC: '45' });
+  try {
+    const c = client(live.base);
+    await c.register('reconecta@example.com');
+    const r = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirectoNF1', liveMode: 'stream', liveChunk: 5, length: 'short', layout: 'fit' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const id = r.body.project.id;
+    const failed = await waitFor(async () => { const x = (await c.get(`/api/projects/${id}`)).body.project; return x.status === 'error' && x; });
+    assert.match(failed.statusDetail, /Actualiza yt-dlp/);
+    const again = await c.post(`/api/projects/${id}/reanalyze`);
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.project.status, 'live');
+    const done = await waitFor(async () => { const x = (await c.get(`/api/projects/${id}`)).body; return ['ready', 'error'].includes(x.project.status) && x; });
+    assert.equal(done.project.status, 'ready', done.project.statusDetail);
+    assert.ok(done.clips.length >= 1);
+    await live.queue.idle();
+  } finally { await live.close(); }
+});
