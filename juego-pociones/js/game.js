@@ -391,20 +391,22 @@
   function layoutGame() {
     if (!game) return;
     const b = game.board, V = LV();
-    const top = 58, hudH = H < 720 ? 92 : 100;
-    const maxCell = Math.min(V.cap, (W - V.side) / b.cols, (H - top - hudH - 196) / b.rows);
+    // arriba: barra del nivel, panel de objetivos y franja de puntos; luego el tablero y las ayudas.
+    const top = 58, hudH = H < 720 ? 92 : 100, SH = 40;
+    const below = 22 + V.boost * 2 + 14;
+    const maxCell = Math.min(V.cap, (W - V.side) / b.cols, (H - top - hudH - 6 - SH - V.gapTop - below) / b.rows);
     const cell = Math.floor(maxCell * 10) / 10;
     const bw = b.cols * cell, bh = b.rows * cell;
-    const fixed = top + hudH + bh + 44 + 84 + (V.boost - 30) * 2 + 16;
-    // El espacio que sobra en pantallas altas se reparte para que el conjunto quede centrado
-    // y el tablero siga pegado al panel de objetivos.
+    const fixed = top + hudH + 6 + SH + V.gapTop + bh + below;
+    // El espacio que sobra en pantallas altas se reparte para que el conjunto quede centrado.
     const extra = Math.max(0, H - fixed);
-    const hudY = top + extra * 0.22;
-    const boardY = hudY + hudH + V.gapTop + extra * V.ext;
-    const barY = boardY + bh + 26 + extra * 0.14;
-    const boostY = Math.min(H - 14 - V.boost * 1.25, barY + 46 + V.boost + extra * 0.2);
-    game.lay = { hudY, hudH, cell, bx: (W - bw) / 2, by: boardY, bw, bh, barY, boostY };
+    const hudY = top + extra * 0.15;
+    const barY = hudY + hudH + 6 + extra * 0.05;
+    const boardY = barY + SH + V.gapTop + extra * 0.05;
+    const boostY = Math.min(H - 14 - V.boost, boardY + bh + 22 + V.boost + extra * 0.32);
+    game.lay = { hudY, hudH, cell, bx: (W - bw) / 2, by: boardY, bw, bh, barY, barH: SH, boostY };
   }
+
   const cellX = (c) => game.lay.bx + (c + 0.5) * game.lay.cell;
   const cellY = (r) => game.lay.by + (r + 0.5) * game.lay.cell;
 
@@ -786,19 +788,38 @@
       g.restore();
     }
   }
+  /* Franja de puntos (debajo de los objetivos): número de puntos y barra con las tres estrellas.
+   * Al ganar una estrella, suena y la estrella da un salto con chispas. */
   function drawScoreBar() {
-    const l = game.lay, tr = game.tr, L = game.L;
-    const x = 40, w = W - 80, y = l.barY, bh = LV().bar;
-    Art.text(g, tr.score.toLocaleString('es-ES'), x, y - 9, 18, '#fff', { al: 'left', stroke: '#2a0f4a', sw: 4 });
-    Art.text(g, 'puntos', x + 8 + g.measureText(tr.score.toLocaleString('es-ES')).width, y - 9, 13, '#d9c8f5', { al: 'left', font: 'body', weight: 800 });
-    Art.rr(g, x, y, w, bh, bh / 2); g.fillStyle = 'rgba(0,0,0,.5)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,214,120,.7)'; g.stroke();
+    const l = game.lay, tr = game.tr, L = game.L, hx = LV().hx;
+    const y = l.barY, h = l.barH;
+    glassBox(hx, y, W - hx * 2, h, 14, 0.45);
+    const sc = tr.score.toLocaleString('es-ES');
+    Art.text(g, sc, hx + 16, y + 21, 19, '#fff', { al: 'left', stroke: '#2a0f4a', sw: 4, maxW: 86 });
+    Art.text(g, 'puntos', hx + 16, y + 34, 10.5, '#d9c8f5', { al: 'left', font: 'body', weight: 800 });
+    const x = hx + 112, w = W - hx - 26 - x, bh = 16, by = y + (h - bh) / 2;
+    Art.rr(g, x, by, w, bh, bh / 2); g.fillStyle = 'rgba(0,0,0,.55)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,214,120,.75)'; g.stroke();
     const f = Math.min(1, tr.score / L.stars[2]);
     if (f > 0.01) {
-      Art.rr(g, x + 2, y + 2, (w - 4) * f, bh - 4, bh / 2 - 2); g.fillStyle = Art.LG(g, 0, y, 0, y + bh, [[0, '#b8ff8a'], [1, '#2fb84a']]); g.fill();
-      Art.rr(g, x + 5, y + 3, Math.max(0, (w - 10) * f - 4), 4, 2); g.fillStyle = 'rgba(255,255,255,.5)'; g.fill();
+      Art.rr(g, x + 2, by + 2, Math.max(bh - 4, (w - 4) * f), bh - 4, bh / 2 - 2); g.fillStyle = Art.LG(g, 0, by, 0, by + bh, [[0, '#b8ff8a'], [1, '#2fb84a']]); g.fill();
+      Art.rr(g, x + 5, by + 3, Math.max(0, (w - 10) * f - 4), 4, 2); g.fillStyle = 'rgba(255,255,255,.5)'; g.fill();
     }
-    L.stars.forEach((s, i) => Art.star(g, x + w * Math.min(1, s / L.stars[2]) - (i === 2 ? 4 : 0), y + bh / 2, (i === 2 ? 13 : 11) * bh / 16, tr.score >= s));
+    const got = L.stars.filter((st) => tr.score >= st).length;
+    if (game.starsGot == null) game.starsGot = got;
+    if (got > game.starsGot) {
+      for (let k = game.starsGot; k < got; k++) {
+        const sx = x + w * Math.min(1, L.stars[k] / L.stars[2]) - (k === 2 ? 4 : 0);
+        Snd.play('star', k); burst(sx, by + bh / 2, '#ffd34a', 14, 150); (game.starPop = game.starPop || [])[k] = now;
+      }
+      game.starsGot = got;
+    }
+    L.stars.forEach((st, i) => {
+      const pop = game.starPop && game.starPop[i] ? Math.max(0, 1 - (now - game.starPop[i]) * 2.5) : 0;
+      const r = (i === 2 ? 15 : 13) * (1 + Math.sin(pop * Math.PI) * 0.45);
+      Art.star(g, x + w * Math.min(1, st / L.stars[2]) - (i === 2 ? 4 : 0), by + bh / 2, r, tr.score >= st);
+    });
   }
+
   const BOOSTERS = [
     { k: 'spoon', name: 'Cuchara', desc: 'Quita una ficha', icon: Art.spoon, price: 120 },
     { k: 'fire', name: 'Fuego', desc: 'Quema un cuadro de 3×3', icon: Art.fire, price: 180 },
