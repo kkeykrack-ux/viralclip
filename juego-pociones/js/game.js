@@ -386,7 +386,7 @@
   }
   /* Medidas de la partida: tablero a lo ancho, fichas grandes, panel de objetivos alineado con
    * el tablero y ayudas grandes abajo, sin huecos en medio. */
-  const LAY = { side: 12, cap: 60, frame: [5, 3.5, 1], tile: 0.8, ps: 1.05, boost: 37, gap: 112, bar: 20, goal: 46, gapTop: 10, hx: 5, ext: 0.06 };
+  const LAY = { side: 30, cap: 60, frame: [5, 3.5, 1], tile: 0.8, ps: 0.92, boost: 37, gap: 112, bar: 20, goal: 46, gapTop: 10, hx: 10, ext: 0.06 };
   const LV = () => LAY;
   function layoutGame() {
     if (!game) return;
@@ -685,7 +685,7 @@
       const sk = game.shake.get(r * 64 + c);
       if (sk) x += Math.sin(now * 60) * 3 * (sk / 0.3);
       if (hintIds.has(p.id)) { s *= 1 + Math.sin(now * 8) * 0.07; }
-      if (v.land) { s *= 1 + v.land * 0.6; }
+      if (v.land) { s *= 1 + v.land * 0.35; }
       if (p.sp === 'b') { const pu = 0.5 + 0.5 * Math.sin(now * 5 + p.id); g.fillStyle = Art.RG(g, x, y, 2, cs * 0.6, [[0, `rgba(255,210,110,${0.25 + pu * 0.25})`], [1, 'rgba(255,150,40,0)']]); g.beginPath(); g.arc(x, y, cs * 0.6, 0, TAU); g.fill(); }
       if (p.sp === 'o' && !Art.is3d()) { g.save(); g.translate(x, y); g.rotate(now * 1.5); g.translate(-x, -y); }
       if (p.cat) {
@@ -698,7 +698,7 @@
     });
     for (const d of game.dying) {
       const k = d.t / d.dur;
-      Art.drawPiece(g, d.piece, d.x, d.y, cs * LV().ps, 1 + k * 0.35, 1 - k);
+      Art.drawPiece(g, d.piece, d.x, d.y, cs * LV().ps, 1 + k * 0.2, 1 - k);
     }
     g.restore();
     // selección
