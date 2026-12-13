@@ -535,7 +535,8 @@ textarea { resize: vertical; font: inherit; line-height: 1.45; }
 .gt { font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .gmeta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .gmeta .chip { font-size: 11px; }
-.gact { display: flex; gap: 6px; }
+.gact { display: flex; flex-wrap: wrap; gap: 6px; }
+.ibtn.wide { flex-basis: 100%; }
 .ibtn { flex: 1; display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-height: 34px; padding: 4px 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); font: 600 13px Inter, sans-serif; text-decoration: none; cursor: pointer; white-space: nowrap; }
 .ibtn:hover { border-color: #4a5168; }
 .ibtn.primary { background: var(--brand); border-color: transparent; color: #fff; }
@@ -708,3 +709,15 @@ body.app .gstate.idle { color: #d4d7e3; }
   .nav a { white-space: nowrap; flex: none; padding: 8px 10px; font-size: 14.5px; }
   body:not(.app) .nav { justify-content: flex-end; }
 }
+
+/* Redes sociales */
+.socials { display: grid; gap: 10px; }
+.soc { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 12px; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 12px; }
+.soc code, .account code { word-break: break-all; font-size: 12px; }
+.nets { display: grid; gap: 6px; }
+.check.net { padding: 8px 10px; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 10px; }
+.pubs { display: grid; gap: 6px; margin-top: 4px; }
+.pub { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.04); }
+.pub.done { border-left: 3px solid var(--ok, #3ddc97); }
+.pub.error { border-left: 3px solid var(--warn, #ffb020); }
+.pub .spin { margin-right: 6px; }

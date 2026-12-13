@@ -26,6 +26,7 @@ Plataforma web que convierte videos largos en clips verticales (9:16) para TikTo
 | Descarga en ZIP | Todos los clips listos de un proyecto en un solo ZIP (streaming, sin cargar los videos en memoria). |
 | Progreso y prioridad | El porcentaje del render sale de ffmpeg en tiempo real. En la cola, los trabajos de usuarios Pro van primero. |
 | Texto para publicar (IA) | En cada clip, Claude escribe título, descripción y hashtags a partir de lo que se dice en él; se puede editar, copiar y regenerar. Límite diario: 5 (Gratis) / 100 (Pro). Requiere transcripción y `ANTHROPIC_API_KEY`. |
+| Publicar en redes | Cada usuario conecta su YouTube, Facebook (páginas), Instagram (cuenta profesional) y TikTok en **Cuenta → Redes sociales** con el inicio de sesión oficial de cada red, y pulsa **📤 Publicar** en un clip: elige dónde, título, descripción, hashtags y privacidad. La subida va en segundo plano y debajo del clip se ve el estado y el enlace a la publicación. Los permisos se guardan cifrados. Hay que registrar una app gratuita en cada red: ver [docs/REDES-SOCIALES.md](docs/REDES-SOCIALES.md). |
 | Editar subtítulos | Antes de generar el clip se corrige el texto de cada frase manteniendo los tiempos (la transcripción automática comete errores). |
 | Historial | Lista de proyectos con estado, miniatura y clips; se pueden renombrar y borrar (se eliminan los archivos). |
 | Retención | En el plan gratis, cada proyecto se borra automáticamente a los 30 días (se avisa en el panel y en el proyecto). Pro lo conserva mientras esté activo y 30 días después. Revisión cada 6 horas. |
@@ -97,6 +98,10 @@ El texto para publicar de cada clip usa solo Claude (sobre la transcripción): u
 ### Activar el correo (verificación y recuperar contraseña)
 
 Configura cualquier proveedor SMTP (Brevo, SendGrid, Amazon SES, Mailgun…) en `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `MAIL_FROM`. Con correo, las cuentas nuevas deben confirmar su dirección antes de subir videos. Sin correo configurado no se pide verificación y la opción "¿Olvidaste tu contraseña?" no aparece. Las cuentas que ya existían antes de activar el correo se consideran verificadas. Configura SPF y DKIM de tu dominio en el proveedor para que los correos no caigan en spam.
+
+### Activar la publicación en redes sociales
+
+Sigue la guía paso a paso de [docs/REDES-SOCIALES.md](docs/REDES-SOCIALES.md): registra una app en Google (YouTube), Meta (Facebook e Instagram) y/o TikTok, y pon sus claves en `.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `META_APP_ID`, `META_APP_SECRET`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`). Cada red se activa por separado.
 
 ### Activar los pagos con PayPal
 
@@ -211,6 +216,7 @@ src/
   ai.js          transcripción (OpenAI o Groq) + modelo de lenguaje (Claude o gpt-oss vía Groq) para momentos y textos
   jobs.js        cola de análisis y render
   paypal.js      API de PayPal Subscriptions y verificación
+  social.js      Conectar cuentas (OAuth) y publicar en YouTube, Facebook, Instagram y TikTok
   mailer.js      correo SMTP (verificación y recuperar contraseña)
   backup.js      copias de la base de datos y espacio libre en disco
   retention.js   borrado automático de proyectos caducados

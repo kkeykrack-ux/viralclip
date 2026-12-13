@@ -36,7 +36,8 @@ export async function startApp(envOverrides = {}, { mailer = null } = {}) {
   cfg.publicUrl = base;
   return {
     cfg, db, queue, base,
-    async close() { await queue.idle(); server.close(); db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); },
+    app, social: app.locals.social,
+    async close() { await queue.idle(); await app.locals.social.idle(); server.close(); db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); },
   };
 }
 
