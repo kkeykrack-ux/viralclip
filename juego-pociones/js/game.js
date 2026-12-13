@@ -919,8 +919,9 @@
       const pr = open && btn('lvl' + id, cx - 32, cy - 32 - off, 64, 64, () => { if (map.moved) return; Snd.play('click'); modal = { type: 'start', id }; });
       const dy = pr ? 2 : 0;
       g.beginPath(); g.arc(cx, cy + 4, r, 0, TAU); g.fillStyle = 'rgba(0,0,0,.4)'; g.fill();
-      g.beginPath(); g.arc(cx, cy + dy, r, 0, TAU); g.fillStyle = Art.LG(g, 0, cy - r, 0, cy + r, [[0, '#ffe9a3'], [0.5, '#d6952c'], [1, '#8a5413']]); g.fill();
-      g.lineWidth = 2; g.strokeStyle = '#3d2205'; g.stroke();
+      const DL = !last && LEVELS[i].diff ? DIFF[LEVELS[i].diff] : null;
+      g.beginPath(); g.arc(cx, cy + dy, r, 0, TAU); g.fillStyle = DL ? Art.LG(g, 0, cy - r, 0, cy + r, [[0, DL.c[0]], [0.5, DL.c[1]], [1, DL.c[2]]]) : Art.LG(g, 0, cy - r, 0, cy + r, [[0, '#ffe9a3'], [0.5, '#d6952c'], [1, '#8a5413']]); g.fill();
+      g.lineWidth = 2; g.strokeStyle = DL ? DL.c[2] : '#3d2205'; g.stroke();
       g.beginPath(); g.arc(cx, cy + dy, r - 6, 0, TAU);
       g.fillStyle = done ? Art.LG(g, 0, cy - r, 0, cy + r, [[0, '#b8ff8a'], [1, '#1f9a3a']]) : current || (open && !done) ? Art.LG(g, 0, cy - r, 0, cy + r, [[0, '#ffc4ec'], [1, '#d01a86']]) : Art.LG(g, 0, cy - r, 0, cy + r, [[0, '#7a7090'], [1, '#3c3450']]);
       g.fill();
@@ -929,6 +930,14 @@
       else if (!open) Art.lock(g, cx, cy, 22);
       else Art.text(g, String(id), cx, cy + dy + 8, 22, '#fff', { stroke: done ? '#0f5a22' : '#6a0a48', sw: 4 });
       if (done) { const n = save.stars[id]; [-1, 0, 1].forEach((d, k) => Art.star(g, cx + d * 15, cy - 31 - (d === 0 ? 5 : 0), 8, k < n)); }
+      if (DL) {
+        g.font = `900 11px ${Art.FONT_B}`;
+        const tw = g.measureText(DL.name).width + 30, ty = cy + r + 6;
+        Art.rr(g, cx - tw / 2, ty, tw, 19, 9.5); g.fillStyle = Art.LG(g, 0, ty, 0, ty + 19, [[0, DL.c[1]], [1, DL.c[2]]]); g.fill();
+        g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,255,255,.55)'; g.stroke();
+        skull(cx - tw / 2 + 11, ty + 9.5, 5, LEVELS[i].diff);
+        Art.text(g, DL.name, cx + 6, ty + 13.5, 11, '#fff', { font: 'body', weight: 900 });
+      }
       if (last) {
         Art.rr(g, cx - 56, cy - 66, 112, 24, 12); g.fillStyle = 'rgba(15,6,30,.85)'; g.fill();
         Art.text(g, 'Muy pronto', cx, cy - 49, 13, '#ffd66b', { font: 'body' });
@@ -1082,13 +1091,15 @@
     else if (m.type === 'settings') modalSettings(m);
     else if (m.type === 'gift') modalGift(m);
     else if (m.type === 'account') modalAccount(m);
+    else if (m.type === 'guide') modalGuide(m);
     g.restore();
   }
   function modalStart(m) {
     const L = LEVELS[m.id - 1];
-    const intro = L.intro;
-    const lines = intro ? Art.wrap(g, intro.text, 270, 15) : [];
-    const h = 138 + L.goals.length * 40 + 24 + (intro ? 24 + 40 + lines.length * 21 : 0) + 96;
+    // Los niveles con explicación la muestran; los demás, un consejo de estrategia para ese nivel.
+    const intro = L.intro || { title: 'Consejo', text: levelTip(L), tip: true };
+    const lines = Art.wrap(g, intro.text, 270, 15);
+    const h = 138 + L.goals.length * 40 + 24 + 24 + 40 + lines.length * 21 + 96 + 30;
     const y = (H - h) / 2;
     modalFrame(y, h, 'Nivel ' + L.id, 'pink', () => { modal = null; });
     const best = save.stars[L.id] || 0;
@@ -1100,22 +1111,32 @@
       Art.text(g, goalText(gl), 100, gy + 6, 16, '#fff', { al: 'left', font: 'body', maxW: 220 });
     });
     let yy = y + 138 + L.goals.length * 40;
-    Art.text(g, `${L.moves} movimientos`, W / 2, yy + 6, 15, '#d9c8f5', { font: 'body', weight: 800 });
-    if (intro) {
+    if (L.diff) {
+      const D = DIFF[L.diff], label = `${D.name} · ${L.moves} movimientos`;
+      g.font = `900 14px ${Art.FONT_B}`;
+      const w = g.measureText(label).width + 44;
+      Art.rr(g, W / 2 - w / 2, yy - 13, w, 26, 13); g.fillStyle = Art.LG(g, 0, yy - 13, 0, yy + 13, [[0, D.c[0]], [1, D.c[1]]]); g.fill();
+      g.lineWidth = 2; g.strokeStyle = D.c[2]; g.stroke();
+      skull(W / 2 - w / 2 + 16, yy, 7, L.diff);
+      Art.text(g, label, W / 2 + 8, yy + 5, 14, '#fff', { font: 'body', weight: 900, stroke: D.c[2], sw: 3 });
+    } else Art.text(g, `${L.moves} movimientos`, W / 2, yy + 6, 15, '#d9c8f5', { font: 'body', weight: 800 });
+    {
       yy += 24;
       Art.rr(g, 48, yy, W - 96, 30 + lines.length * 21, 14); g.fillStyle = 'rgba(0,0,0,.28)'; g.fill();
-      Art.text(g, intro.title, W / 2, yy + 22, 17, '#c6ff7a', { stroke: '#123a12', sw: 4 });
+      Art.text(g, intro.title, W / 2, yy + 22, 17, intro.tip ? '#ffe28a' : '#c6ff7a', { stroke: intro.tip ? '#5a3a00' : '#123a12', sw: 4 });
       lines.forEach((ln, i) => Art.text(g, ln, W / 2, yy + 44 + i * 21, 15, '#f2eaff', { font: 'body', weight: 700 }));
     }
-    bigBtn('start', W / 2 - 110, y + h - 74, 220, 58, '¡A cocinar!', GREEN, () => { go('game', () => startLevel(L.id)); });
+    bigBtn('start', W / 2 - 110, y + h - 104, 220, 58, '¡A cocinar!', GREEN, () => { go('game', () => startLevel(L.id)); });
+    guideLink(y + h - 22, m);
   }
   function modalPause() {
-    const h = 350, y = (H - h) / 2;
+    const h = 384, y = (H - h) / 2, m = modal;
     modalFrame(y, h, 'Pausa', 'purple', () => { modal = null; }, 40);
     bigBtn('resume', W / 2 - 110, y + 54, 220, 54, 'Continuar', GREEN, () => { modal = null; }, 22);
     bigBtn('restart', W / 2 - 110, y + 122, 220, 54, 'Reiniciar', PURPLE, () => { if (!game) return; const id = game.L.id; go('game', () => startLevel(id)); }, 22);
     bigBtn('tomap', W / 2 - 110, y + 190, 220, 54, 'Salir al mapa', PINK, () => { go('map', () => { game = null; focusMap(); }); }, 22);
-    soundToggles(y + h - 54);
+    guideLink(y + 284, m);
+    soundToggles(y + h - 46);
   }
   function soundToggles(y) {
     const p1 = btn('sfx', W / 2 - 80, y - 24, 48, 48, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(false); Snd.play('click'); });
@@ -1151,7 +1172,8 @@
   function modalLose() {
     const tr = game.tr;
     const left = tr.goals.filter((gl) => tr.left(gl) > 0);
-    const h = 300 + left.length * 40, y = (H - h) / 2;
+    const tipLines = Art.wrap(g, levelTip(game.L), W - 116, 13).slice(0, 4);
+    const h = 300 + left.length * 40 + 34 + tipLines.length * 17, y = (H - h) / 2;
     modalFrame(y, h, '¡Sin movimientos!', 'red', null);
     Art.text(g, 'Objetivos pendientes', W / 2, y + 62, 17, '#ffd66b', { font: 'body' });
     left.forEach((gl, i) => {
@@ -1164,6 +1186,10 @@
     const can = save.coins >= 100 && !game.extraBought;
     bigBtn('extra', W / 2 - 125, by, 250, 56, game.extraBought ? 'Ya usado' : '+5 movimientos', GOLD, buyMoves, 22, !can);
     if (!game.extraBought) { Art.coin(g, W / 2 - 18, by + 74, 9); Art.text(g, '100', W / 2 + 12, by + 80, 15, save.coins >= 100 ? '#ffe28a' : '#ff9fb0', { font: 'body' }); }
+    const ty = by + 96;
+    Art.rr(g, 50, ty, W - 100, 26 + tipLines.length * 17, 14); g.fillStyle = 'rgba(0,0,0,.28)'; g.fill();
+    Art.text(g, 'Consejo para la próxima', W / 2, ty + 18, 13.5, '#ffe28a', { font: 'body', weight: 900 });
+    tipLines.forEach((ln, i) => Art.text(g, ln, W / 2, ty + 36 + i * 17, 13, '#f2eaff', { font: 'body', weight: 700 }));
     bigBtn('retry', W / 2 - 150, y + h - 84, 144, 54, 'Reintentar', GREEN, () => { if (!game) return; const id = game.L.id; go('game', () => startLevel(id)); }, 21);
     bigBtn('quit', W / 2 + 6, y + h - 84, 144, 54, 'Mapa', PINK, () => { go('map', () => { game = null; focusMap(); }); }, 21);
   }
@@ -1191,7 +1217,7 @@
     Art.text(g, 'Gana monedas superando niveles y consiguiendo estrellas.', W / 2, y + h - 24, 12.5, '#bfaee0', { font: 'body', weight: 700, maxW: W - 90 });
   }
   function modalSettings(m) {
-    const h = m.confirm ? 286 : 384, y = (H - h) / 2;
+    const h = m.confirm ? 286 : 452, y = (H - h) / 2;
     if (m.confirm) {
       modalFrame(y, h, '¿Borrar progreso?', 'red', null, 40);
       Art.wrap(g, 'Se perderán tus estrellas, monedas y niveles desbloqueados.', 250, 15).forEach((ln, i) => Art.text(g, ln, W / 2, y + 62 + i * 21, 15, '#d9c8f5', { font: 'body', weight: 700 }));
@@ -1221,11 +1247,123 @@
       Art.text(g, 'Cuenta y progreso', 122, yy + 34 + (pa ? 1 : 0), 18, '#fff', { al: 'left', font: 'body' });
       Art.text(g, '›', W - 88, yy + 37 + (pa ? 1 : 0), 28, '#fff', { font: 'body' });
     }
-    const pr = btn('reset', W / 2 - 90, y + 262, 180, 40, () => { Snd.play('click'); m.confirm = true; });
-    Art.text(g, 'Borrar progreso', W / 2, y + 288 + (pr ? 1 : 0), 15, '#ff9fb0', { font: 'body', weight: 800 });
+    {
+      const yy = y + 256, pg2 = btn('guide-row', 64, yy, W - 128, 56, () => { Snd.play('click'); modal = { type: 'guide', page: 0, back: { type: 'settings' } }; });
+      Art.rr(g, 64, yy + (pg2 ? 1 : 0), W - 128, 56, 16); g.fillStyle = Art.LG(g, 0, yy, 0, yy + 56, [[0, '#e3a32a'], [1, '#9a5a10']]); g.fill();
+      g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.25)'; g.stroke();
+      bookIcon(96, yy + 28 + (pg2 ? 1 : 0), 14);
+      Art.text(g, 'Guía de estrategia', 122, yy + 34 + (pg2 ? 1 : 0), 18, '#fff', { al: 'left', font: 'body', maxW: W - 230 });
+      Art.text(g, '›', W - 88, yy + 37 + (pg2 ? 1 : 0), 28, '#fff', { font: 'body' });
+    }
+    const pr = btn('reset', W / 2 - 90, y + 330, 180, 40, () => { Snd.play('click'); m.confirm = true; });
+    Art.text(g, 'Borrar progreso', W / 2, y + 356 + (pr ? 1 : 0), 15, '#ff9fb0', { font: 'body', weight: 800 });
     g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(70, y + h - 64, W - 140, 1);
     Art.text(g, 'Pociones Revueltas', W / 2, y + h - 34, 17, Art.LG(g, 0, y + h - 50, 0, y + h - 34, [[0, '#ffe9a3'], [1, '#ff8fd0']]), { stroke: '#2a0f4a', sw: 4 });
     Art.text(g, 'versión 1.1', W / 2, y + h - 16, 11.5, '#8f7fb0', { font: 'body', weight: 800 });
+  }
+
+  /* ---------- dificultad y estrategia ---------- */
+  const DIFF = [null,
+    { name: 'Difícil', c: ['#ffb3a0', '#e0402a', '#6a1206'] },
+    { name: 'Muy difícil', c: ['#e9c2ff', '#8a2ad0', '#33085e'] }];
+  /* Icono de dificultad: una llama (difícil) o dos (muy difícil). */
+  function skull(x, y, r, n) {
+    const flame = (fx, k) => {
+      g.beginPath(); g.moveTo(fx, y - r * 1.25 * k); g.quadraticCurveTo(fx + r * 0.95 * k, y - r * 0.1 * k, fx + r * 0.55 * k, y + r * 0.7 * k);
+      g.quadraticCurveTo(fx, y + r * 1.05 * k, fx - r * 0.55 * k, y + r * 0.7 * k); g.quadraticCurveTo(fx - r * 0.95 * k, y - r * 0.1 * k, fx, y - r * 1.25 * k);
+      g.fillStyle = '#ffe28a'; g.fill();
+    };
+    if (n >= 2) { flame(x - r * 0.45, 0.85); flame(x + r * 0.45, 0.85); } else flame(x, 1);
+  }
+  function bookIcon(x, y, r) {
+    g.save(); g.translate(x, y);
+    g.fillStyle = '#fff';
+    g.beginPath(); g.moveTo(0, -r * 0.55); g.quadraticCurveTo(-r * 0.5, -r * 0.85, -r, -r * 0.6); g.lineTo(-r, r * 0.7); g.quadraticCurveTo(-r * 0.5, r * 0.45, 0, r * 0.75); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(0, -r * 0.55); g.quadraticCurveTo(r * 0.5, -r * 0.85, r, -r * 0.6); g.lineTo(r, r * 0.7); g.quadraticCurveTo(r * 0.5, r * 0.45, 0, r * 0.75); g.closePath(); g.fillStyle = '#f3e6ff'; g.fill();
+    g.strokeStyle = 'rgba(90,50,10,.5)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, -r * 0.5); g.lineTo(0, r * 0.7); g.stroke();
+    g.restore();
+  }
+  /* Consejo de estrategia según los objetivos y el plano del nivel. */
+  function levelTip(L) {
+    const ks = L.goals.map((gl) => gl.k), lay = L.layout.join(''), low = L.layout.slice(5).join('');
+    if (ks.includes('cat')) return 'El gato cambia de sitio cada dos jugadas. Ten preparada una combinación cerca y hazla cuando se ponga a su lado.';
+    if (ks.includes('stone') && /[sk]/.test(low)) return 'Las piedras están abajo: juega en la parte baja del tablero. Una ficha rayada vertical las golpea todas a la vez.';
+    if (ks.includes('stone')) return 'Las piedras necesitan dos golpes. Las fichas rayadas y los frascos las golpean al pasar.';
+    if (lay.includes('I')) return 'El hielo grueso necesita dos golpes. Crea frascos y hazlos explotar encima del hielo.';
+    if (ks.includes('ice')) return 'Una ficha rayada derrite una fila entera de hielo. Créalas cerca de las placas.';
+    if (ks.includes('web')) return 'Las fichas atrapadas no se mueven, pero sí se combinan: trae fichas iguales a su lado.';
+    if (ks.includes('score')) return 'Intercambia dos fichas especiales entre sí: dan muchos más puntos que las jugadas normales.';
+    if (ks.filter((k) => k === 'collect').length >= 2) return 'Fíjate en el ingrediente que más te falta. Un orbe intercambiado con esa ficha las recoge todas.';
+    return 'Juega en la parte de abajo: las fichas que caen hacen combinaciones gratis.';
+  }
+  function guideLink(y, from) {
+    const p = btn('guide', W / 2 - 90, y - 22, 180, 34, () => { Snd.play('click'); modal = { type: 'guide', page: 0, back: from }; });
+    bookIcon(W / 2 - 68, y - 5 + (p ? 1 : 0), 9);
+    Art.text(g, 'Ver estrategias', W / 2 + 8, y + (p ? 1 : 0), 15, '#a8f0ff', { font: 'body', weight: 900 });
+  }
+  const GUIDE = [
+    { title: 'Fichas especiales', rows: [
+      [[{ t: 1, sp: 'h' }], '4 en línea', 'Ficha rayada: limpia toda su fila o su columna.'],
+      [[{ t: 2, sp: 'b' }], 'Forma de L o de T', 'Frasco: explota y limpia las 8 casillas de alrededor.'],
+      [[{ t: 0, sp: 'o' }], '5 en línea', 'Orbe: intercámbialo con una ficha y elimina todas las de ese tipo.'],
+    ] },
+    { title: 'Combinaciones', rows: [
+      [[{ t: 1, sp: 'h' }, { t: 4, sp: 'v' }], 'Rayada + rayada', 'Una cruz: limpia una fila y una columna.'],
+      [[{ t: 1, sp: 'h' }, { t: 2, sp: 'b' }], 'Rayada + frasco', 'Limpia tres filas y tres columnas.'],
+      [[{ t: 2, sp: 'b' }, { t: 5, sp: 'b' }], 'Frasco + frasco', 'Una gran explosión de 5 × 5 casillas.'],
+      [[{ t: 0, sp: 'o' }, { t: 4, sp: 'v' }], 'Orbe + especial', 'Todas las fichas de ese tipo se vuelven especiales.'],
+      [[{ t: 0, sp: 'o' }, { t: 3, sp: 'o' }], 'Orbe + orbe', 'Limpia el tablero entero.'],
+    ] },
+    { title: 'Consejos', tips: [
+      'Antes de mover, busca 4 o 5 en línea: una ficha especial vale más que tres jugadas pequeñas.',
+      'Juega en la parte de abajo: las fichas que caen hacen combinaciones gratis.',
+      'Guarda las fichas especiales y combínalas entre sí cuando más las necesites.',
+      'Las ayudas (cuchara, fuego y escoba) no gastan movimientos.',
+      'Los movimientos que te sobran se convierten en fichas especiales y dan puntos extra.',
+      'En los niveles difíciles cada movimiento cuenta: piensa antes de mover.',
+    ] },
+  ];
+  function modalGuide(m) {
+    const h = 540, y = (H - h) / 2, P = GUIDE[m.page];
+    const close = () => { modal = m.back || null; };
+    modalFrame(y, h, 'Estrategia', 'gold', close, 24);
+    // pestañas
+    const tabW = (W - 88) / 3;
+    GUIDE.forEach((pg, i) => {
+      const x = 44 + i * tabW, on = i === m.page;
+      const p = btn('guide-tab' + i, x, y + 40, tabW, 34, () => { Snd.play('click'); m.page = i; });
+      Art.rr(g, x + 2, y + 42 + (p ? 1 : 0), tabW - 4, 30, 15); g.fillStyle = on ? Art.LG(g, 0, y + 42, 0, y + 72, [[0, '#ffe28a'], [1, '#e39a1c']]) : 'rgba(0,0,0,.3)'; g.fill();
+      Art.text(g, pg.title, x + tabW / 2, y + 62 + (p ? 1 : 0), 12.5, on ? '#4a2a00' : '#d9c8f5', { font: 'body', weight: 900, maxW: tabW - 12 });
+    });
+    let yy = y + 90;
+    if (P.rows) {
+      const rh = P.rows.length > 3 ? 66 : 104;
+      P.rows.forEach(([pcs, name, desc], i) => {
+        const ry = yy + i * (rh + 6);
+        Art.rr(g, 40, ry, W - 80, rh, 16); g.fillStyle = 'rgba(0,0,0,.26)'; g.fill();
+        const s = rh > 80 ? 50 : 38, icx = pcs.length > 1 ? 86 : 82;
+        if (pcs.length > 1) {
+          Art.drawPiece(g, pcs[0], icx - 22, ry + rh / 2, s * 0.85);
+          Art.text(g, '+', icx + 1, ry + rh / 2 + 6, 18, '#ffe28a', { font: 'body' });
+          Art.drawPiece(g, pcs[1], icx + 24, ry + rh / 2, s * 0.85);
+        } else Art.drawPiece(g, pcs[0], icx, ry + rh / 2, s);
+        const tx = pcs.length > 1 ? 132 : 122, tw = W - 52 - tx;
+        Art.text(g, name, tx, ry + (rh > 80 ? 36 : 26), rh > 80 ? 18 : 16, '#fff', { al: 'left', stroke: '#2a0f4a', sw: 4, maxW: tw });
+        Art.wrap(g, desc, tw, 12.5).slice(0, 3).forEach((ln, k) => Art.text(g, ln, tx, ry + (rh > 80 ? 58 : 44) + k * 16, 12.5, '#d9c8f5', { al: 'left', font: 'body', weight: 700, maxW: tw }));
+      });
+    } else {
+      P.tips.forEach((tip, i) => {
+        const ls = Art.wrap(g, tip, W - 130, 13).slice(0, 3), ty = yy;
+        g.beginPath(); g.arc(58, ty + 9, 10, 0, TAU); g.fillStyle = '#e39a1c'; g.fill();
+        Art.text(g, String(i + 1), 58, ty + 14, 12, '#fff', { font: 'body', weight: 900 });
+        ls.forEach((ln, k) => Art.text(g, ln, 78, ty + 14 + k * 17, 13, '#f2eaff', { al: 'left', font: 'body', weight: 700 }));
+        yy += ls.length * 17 + 13;
+      });
+    }
+    // navegación
+    const last = m.page === GUIDE.length - 1;
+    GUIDE.forEach((_, i) => { g.beginPath(); g.arc(W / 2 - 16 + i * 16, y + h - 92, 4.5, 0, TAU); g.fillStyle = i === m.page ? '#ffe28a' : 'rgba(255,255,255,.25)'; g.fill(); });
+    bigBtn('guide-next', W / 2 - 100, y + h - 76, 200, 52, last ? 'Entendido' : 'Siguiente', last ? GREEN : GOLD, () => { if (last) close(); else m.page++; }, 21);
   }
 
   /* ---------- cuenta y progreso ---------- */
@@ -1433,7 +1571,7 @@
   cv.addEventListener('pointercancel', () => { pressed = null; map.drag = null; if (game) game.drag = null; });
   cv.addEventListener('wheel', (e) => { if (screen === 'map' && !modal) { map.scroll = clamp(map.scroll - e.deltaY, 0, map.max); map.vel = 0; e.preventDefault(); } }, { passive: false });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modal && ['pause', 'shop', 'settings', 'start', 'account'].includes(modal.type) && !(PR.Cuenta && PR.Cuenta.open)) { modal = null; }
+    if (e.key === 'Escape' && modal && ['pause', 'shop', 'settings', 'start', 'account', 'guide'].includes(modal.type) && !(PR.Cuenta && PR.Cuenta.open)) { modal = modal.type === 'guide' && modal.back ? modal.back : null; }
     else if (e.key === 'Escape' && screen === 'game' && game && !game.busy && !game.ended) { if (game.booster) game.booster = null; else modal = { type: 'pause' }; }
   });
   document.addEventListener('visibilitychange', () => {

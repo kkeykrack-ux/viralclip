@@ -168,3 +168,14 @@ test('el hielo pierde una capa por cada ficha combinada encima y cuenta para el 
   assert.equal(b.cells[0][0].ice, 1, 'el hielo sin combinación encima sigue igual');
   assert.ok(tr.goals[0].done >= 1);
 });
+
+test('cada nivel tiene dificultad, movimientos suficientes y estrellas en orden', () => {
+  for (const L of LEVELS) {
+    assert.ok([0, 1, 2].includes(L.diff), `nivel ${L.id}: dificultad`);
+    assert.ok(L.moves >= 10 && L.moves <= 60, `nivel ${L.id}: movimientos ${L.moves}`);
+    assert.ok(L.stars[0] < L.stars[1] && L.stars[1] < L.stars[2], `nivel ${L.id}: estrellas`);
+    const sc = L.goals.find((gl) => gl.k === 'score');
+    if (sc) assert.ok(L.stars[1] > sc.n, `nivel ${L.id}: la segunda estrella pide más que el objetivo`);
+  }
+  assert.ok(LEVELS.filter((L) => L.diff === 2).length >= 4, 'hay niveles muy difíciles');
+});

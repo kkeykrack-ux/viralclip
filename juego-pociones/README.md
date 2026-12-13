@@ -36,6 +36,14 @@ En **Ajustes › Cuenta y progreso** hay dos formas de no perder nada al cambiar
 
 Fuera de Claude (por ejemplo, en un hosting propio) la nube no está disponible y el juego lo indica. Para tener cuentas propias con usuario y contraseña haría falta un servidor como Firebase o Supabase.
 
+## Dificultad y estrategia
+
+- Cada nivel tiene los movimientos justos: hay que jugar con cabeza para ganar y es posible perder.
+- Niveles **Difíciles** (6, 9, 14, 17, 18, 25, 28, 33, 36, 39) y **Muy difíciles** (10, 20, 30, 40) llevan una etiqueta en el mapa y en la ventana del nivel.
+- Antes de cada nivel sale un consejo pensado para sus obstáculos; al perder, otro consejo para el siguiente intento.
+- La **Guía de estrategia** (desde el nivel, la pausa o Ajustes) explica las fichas especiales, las combinaciones y consejos generales.
+- Los movimientos y las estrellas se calibran con `tests/dificultad.cjs`, que juega cada nivel con un bot: `node tests/dificultad.cjs` propone movimientos, `FIJO=1 node tests/dificultad.cjs` mide los actuales (normal ≈ 85-100 % de victorias para un jugador con estrategia, difícil ≈ 55-80 %, muy difícil ≈ 45-70 %; jugando al azar casi siempre se pierde).
+
 ## Abrirlo
 
 Es una página estática: basta con servir esta carpeta con cualquier servidor web y abrir `index.html`.
