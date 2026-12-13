@@ -2446,18 +2446,25 @@ void main() {
     particles.length = 0; floaters.length = 0; effects.length = 0; fliers.length = 0; banner = null;
     Snd.play('swap');
   }
+  /* Medidas de la partida: tablero a lo ancho, fichas grandes, panel de objetivos alineado con
+   * el tablero y ayudas grandes abajo, sin huecos en medio. */
+  const LAY = { side: 12, cap: 60, frame: [5, 3.5, 1], tile: 0.8, ps: 1.05, boost: 37, gap: 112, bar: 20, goal: 46, gapTop: 10, hx: 5, ext: 0.06 };
+  const LV = () => LAY;
   function layoutGame() {
     if (!game) return;
-    const b = game.board;
-    const hudY = 58, hudH = H < 720 ? 92 : 100;
-    const maxCell = Math.min(46, (W - 26) / b.cols, (H - hudY - hudH - 196) / b.rows);
+    const b = game.board, V = LV();
+    const top = 58, hudH = H < 720 ? 92 : 100;
+    const maxCell = Math.min(V.cap, (W - V.side) / b.cols, (H - top - hudH - 196) / b.rows);
     const cell = Math.floor(maxCell * 10) / 10;
     const bw = b.cols * cell, bh = b.rows * cell;
-    const fixed = hudY + hudH + bh + 44 + 84 + 16;
+    const fixed = top + hudH + bh + 44 + 84 + (V.boost - 30) * 2 + 16;
+    // El espacio que sobra en pantallas altas se reparte para que el conjunto quede centrado
+    // y el tablero siga pegado al panel de objetivos.
     const extra = Math.max(0, H - fixed);
-    const boardY = hudY + hudH + 18 + extra * 0.32;
-    const barY = boardY + bh + 26 + extra * 0.22;
-    const boostY = Math.min(H - 52, barY + 76 + extra * 0.3);
+    const hudY = top + extra * 0.22;
+    const boardY = hudY + hudH + V.gapTop + extra * V.ext;
+    const barY = boardY + bh + 26 + extra * 0.14;
+    const boostY = Math.min(H - 14 - V.boost * 1.25, barY + 46 + V.boost + extra * 0.2);
     game.lay = { hudY, hudH, cell, bx: (W - bw) / 2, by: boardY, bw, bh, barY, boostY };
   }
   const cellX = (c) => game.lay.bx + (c + 0.5) * game.lay.cell;
@@ -2693,7 +2700,8 @@ void main() {
   }
   function drawHud() {
     const l = game.lay, tr = game.tr;
-    Art.panel(g, 14, l.hudY, W - 28, l.hudH, 20);
+    const hx = LV().hx;
+    Art.panel(g, hx, l.hudY, W - hx * 2, l.hudH, 20);
     Art.text(g, 'OBJETIVO', 34, l.hudY + 24, 14, '#ffd66b', { al: 'left', stroke: '#2a0f4a', sw: 4 });
     const n = tr.goals.length, gw = n === 3 ? 76 : 92;
     game.goalPos = [];
@@ -2702,7 +2710,7 @@ void main() {
       game.goalPos[i] = [x, y];
       g.beginPath(); g.arc(x, y, 24, 0, TAU); g.fillStyle = 'rgba(0,0,0,.32)'; g.fill();
       const bump = gl._bump ? Math.max(0, 1 - (now - gl._bump) * 4) : 0;
-      goalIcon(g, gl, x, y, 38 * (1 + bump * 0.2));
+      goalIcon(g, gl, x, y, LV().goal * (1 + bump * 0.2));
       if (tr.left(gl) <= 0) Art.check(g, x + 18, y + 16, 10);
       else {
         const label = gl.k === 'score' ? (Math.round(tr.left(gl) / 100) / 10).toLocaleString('es-ES') + 'k' : String(tr.left(gl));
@@ -2745,14 +2753,14 @@ void main() {
       if (p.cat) {
         const blink = (now + p.id * 0.7) % 3.4 < 0.12;
         Art.drawPiece(g, blink ? { cat: true, blink: true } : p, x, y, cs * 1.02, s);
-      } else Art.drawPiece(g, p, x, y, cs * 0.94, s);
+      } else Art.drawPiece(g, p, x, y, cs * LV().ps, s);
       if (p.sp === 'o' && !Art.is3d()) g.restore();
       if (p.sp === 'o' && Art.is3d()) for (let k = 0; k < 3; k++) { const an = now * 2 + k * 2.09 + p.id; Art.sparkle(g, x + Math.cos(an) * cs * 0.4, y + Math.sin(an) * cs * 0.4, cs * (0.06 + 0.03 * Math.sin(now * 6 + k))); }
       if (ce.web) Art.web(g, l.bx + c * cs, l.by + r * cs, cs);
     });
     for (const d of game.dying) {
       const k = d.t / d.dur;
-      Art.drawPiece(g, d.piece, d.x, d.y, cs * 0.94, 1 + k * 0.35, 1 - k);
+      Art.drawPiece(g, d.piece, d.x, d.y, cs * LV().ps, 1 + k * 0.35, 1 - k);
     }
     g.restore();
     // selección
@@ -2765,7 +2773,7 @@ void main() {
   }
   function cachedBoard() {
     const l = game.lay, b = game.board, cs = l.cell;
-    const key = 'board' + game.L.id + '_' + cs;
+    const key = 'board' + game.L.id + '_' + cs, V = LV(), [f1, f2, f3] = V.frame;
     let c0 = bgCache.get(key);
     if (!c0) {
       const pad = 14;
@@ -2773,14 +2781,14 @@ void main() {
       const q = c0.getContext('2d'); q.scale(scale, scale); q.translate(pad - l.bx, pad - l.by);
       // Marco con la forma real del tablero (los huecos quedan fuera).
       const each = (fn) => b.eachCell((ce, r, c) => { if (!ce.hole) fn(l.bx + c * cs, l.by + r * cs); });
-      each((x, y) => { Art.rr(q, x - 8, y - 8, cs + 16, cs + 16, 14); q.fillStyle = '#3d2205'; q.fill(); });
-      each((x, y) => { Art.rr(q, x - 6, y - 6, cs + 12, cs + 12, 12); q.fillStyle = Art.LG(q, 0, l.by - 6, 0, l.by + l.bh + 6, [[0, '#ffe9a3'], [0.25, '#e0a43a'], [0.5, '#9a6018'], [0.75, '#d99a33'], [1, '#ffe08a']]); q.fill(); });
-      each((x, y) => { Art.rr(q, x - 1.5, y - 1.5, cs + 3, cs + 3, 9); q.fillStyle = '#3d2205'; q.fill(); });
+      each((x, y) => { Art.rr(q, x - f1, y - f1, cs + f1 * 2, cs + f1 * 2, 14); q.fillStyle = '#3d2205'; q.fill(); });
+      each((x, y) => { Art.rr(q, x - f2, y - f2, cs + f2 * 2, cs + f2 * 2, 12); q.fillStyle = Art.LG(q, 0, l.by - 6, 0, l.by + l.bh + 6, [[0, '#ffe9a3'], [0.25, '#e0a43a'], [0.5, '#9a6018'], [0.75, '#d99a33'], [1, '#ffe08a']]); q.fill(); });
+      each((x, y) => { Art.rr(q, x - f3, y - f3, cs + f3 * 2, cs + f3 * 2, 9); q.fillStyle = '#3d2205'; q.fill(); });
       each((x, y) => { q.fillStyle = '#140728'; q.fillRect(x, y, cs, cs); });
       b.eachCell((ce, r, c) => {
         if (ce.hole) return;
         // Casilla hundida: degradado, sombra interior arriba y borde iluminado abajo.
-        const x = l.bx + c * cs + 1.5, y = l.by + r * cs + 1.5, w = cs - 3, odd = (r + c) % 2;
+        const x = l.bx + c * cs + V.tile, y = l.by + r * cs + V.tile, w = cs - V.tile * 2, odd = (r + c) % 2;
         Art.rr(q, x, y, w, w, 8);
         q.fillStyle = Art.LG(q, 0, y, 0, y + w, odd ? [[0, 'rgba(80,50,140,.5)'], [1, 'rgba(140,100,210,.42)']] : [[0, 'rgba(100,70,170,.58)'], [1, 'rgba(170,130,240,.5)']]);
         q.fill();
@@ -2842,16 +2850,16 @@ void main() {
   }
   function drawScoreBar() {
     const l = game.lay, tr = game.tr, L = game.L;
-    const x = 40, w = W - 80, y = l.barY;
+    const x = 40, w = W - 80, y = l.barY, bh = LV().bar;
     Art.text(g, tr.score.toLocaleString('es-ES'), x, y - 9, 18, '#fff', { al: 'left', stroke: '#2a0f4a', sw: 4 });
     Art.text(g, 'puntos', x + 8 + g.measureText(tr.score.toLocaleString('es-ES')).width, y - 9, 13, '#d9c8f5', { al: 'left', font: 'body', weight: 800 });
-    Art.rr(g, x, y, w, 16, 8); g.fillStyle = 'rgba(0,0,0,.5)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,214,120,.7)'; g.stroke();
+    Art.rr(g, x, y, w, bh, bh / 2); g.fillStyle = 'rgba(0,0,0,.5)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,214,120,.7)'; g.stroke();
     const f = Math.min(1, tr.score / L.stars[2]);
     if (f > 0.01) {
-      Art.rr(g, x + 2, y + 2, (w - 4) * f, 12, 6); g.fillStyle = Art.LG(g, 0, y, 0, y + 16, [[0, '#b8ff8a'], [1, '#2fb84a']]); g.fill();
+      Art.rr(g, x + 2, y + 2, (w - 4) * f, bh - 4, bh / 2 - 2); g.fillStyle = Art.LG(g, 0, y, 0, y + bh, [[0, '#b8ff8a'], [1, '#2fb84a']]); g.fill();
       Art.rr(g, x + 5, y + 3, Math.max(0, (w - 10) * f - 4), 4, 2); g.fillStyle = 'rgba(255,255,255,.5)'; g.fill();
     }
-    L.stars.forEach((s, i) => Art.star(g, x + w * Math.min(1, s / L.stars[2]) - (i === 2 ? 4 : 0), y + 8, i === 2 ? 13 : 11, tr.score >= s));
+    L.stars.forEach((s, i) => Art.star(g, x + w * Math.min(1, s / L.stars[2]) - (i === 2 ? 4 : 0), y + bh / 2, (i === 2 ? 13 : 11) * bh / 16, tr.score >= s));
   }
   const BOOSTERS = [
     { k: 'spoon', name: 'Cuchara', desc: 'Quita una ficha', icon: Art.spoon, price: 120 },
@@ -2859,24 +2867,24 @@ void main() {
     { k: 'broom', name: 'Escoba', desc: 'Barre una fila entera', icon: Art.broom, price: 160 },
   ];
   function drawBoosters() {
-    const l = game.lay, y = l.boostY;
+    const l = game.lay, y = l.boostY, V = LV(), R = V.boost;
     BOOSTERS.forEach((bo, i) => {
-      const x = W / 2 + (i - 1) * 96;
+      const x = W / 2 + (i - 1) * V.gap;
       const n = save.boosters[bo.k];
       const id = 'boost-' + bo.k;
-      const pr = btn(id, x - 32, y - 32, 64, 64, () => {
+      const pr = btn(id, x - R - 2, y - R - 2, R * 2 + 4, R * 2 + 4, () => {
         if (!game || game.busy || game.ended) return;
         Snd.play('click');
         if (game.booster === bo.k) { game.booster = null; return; }
         if (n > 0) { game.booster = bo.k; game.sel = null; }
         else modal = { type: 'shop', from: 'game', focus: bo.k };
       });
-      Art.roundBtn(g, x, y, 30, (q, cx, cy, r) => bo.icon(q, cx, cy, r * 0.9), n > 0 ? n : '+', pr, game.booster === bo.k);
+      Art.roundBtn(g, x, y, R, (q, cx, cy, r) => bo.icon(q, cx, cy, r * 0.9), n > 0 ? n : '+', pr, game.booster === bo.k);
     });
     if (game.booster) {
       const bo = BOOSTERS.find((b) => b.k === game.booster);
-      Art.rr(g, W / 2 - 130, y - 70, 260, 28, 14); g.fillStyle = 'rgba(20,8,40,.85)'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#ff9fd8'; g.stroke();
-      Art.text(g, bo.desc + ': toca una casilla', W / 2, y - 51, 13, '#fff', { font: 'body', maxW: 240 });
+      Art.rr(g, W / 2 - 130, y - R - 40, 260, 28, 14); g.fillStyle = 'rgba(20,8,40,.85)'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#ff9fd8'; g.stroke();
+      Art.text(g, bo.desc + ': toca una casilla', W / 2, y - R - 21, 13, '#fff', { font: 'body', maxW: 240 });
     }
   }
   function drawFliers(dt) {

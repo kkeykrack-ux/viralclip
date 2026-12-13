@@ -384,27 +384,25 @@
     particles.length = 0; floaters.length = 0; effects.length = 0; fliers.length = 0; banner = null;
     Snd.play('swap');
   }
-  /* Variantes de distribución de la partida (A = la de siempre). */
-  let LAYV = 'A';
-  const LV = () => ({
-    A: { side: 26, cap: 46, frame: [8, 6, 1.5], tile: 1.5, ps: 0.94, boost: 30, gap: 96, bar: 16, goal: 38, gapTop: 18 },
-    B: { side: 12, cap: 60, frame: [5, 3.5, 1], tile: 1.5, ps: 0.94, boost: 30, gap: 96, bar: 16, goal: 38, gapTop: 14 },
-    C: { side: 12, cap: 60, frame: [5, 3.5, 1], tile: 0.8, ps: 1.05, boost: 30, gap: 96, bar: 16, goal: 38, gapTop: 14 },
-    D: { side: 12, cap: 60, frame: [5, 3.5, 1], tile: 0.8, ps: 1.05, boost: 37, gap: 112, bar: 20, goal: 46, gapTop: 14 },
-    E: { side: 12, cap: 60, frame: [5, 3.5, 1], tile: 0.8, ps: 1.05, boost: 37, gap: 112, bar: 20, goal: 46, gapTop: 10, hx: 5, ext: 0.12 },
-  })[LAYV];
+  /* Medidas de la partida: tablero a lo ancho, fichas grandes, panel de objetivos alineado con
+   * el tablero y ayudas grandes abajo, sin huecos en medio. */
+  const LAY = { side: 12, cap: 60, frame: [5, 3.5, 1], tile: 0.8, ps: 1.05, boost: 37, gap: 112, bar: 20, goal: 46, gapTop: 10, hx: 5, ext: 0.06 };
+  const LV = () => LAY;
   function layoutGame() {
     if (!game) return;
     const b = game.board, V = LV();
-    const hudY = 58, hudH = H < 720 ? 92 : 100;
-    const maxCell = Math.min(V.cap, (W - V.side) / b.cols, (H - hudY - hudH - 196) / b.rows);
+    const top = 58, hudH = H < 720 ? 92 : 100;
+    const maxCell = Math.min(V.cap, (W - V.side) / b.cols, (H - top - hudH - 196) / b.rows);
     const cell = Math.floor(maxCell * 10) / 10;
     const bw = b.cols * cell, bh = b.rows * cell;
-    const fixed = hudY + hudH + bh + 44 + 84 + (V.boost - 30) * 2 + 16;
+    const fixed = top + hudH + bh + 44 + 84 + (V.boost - 30) * 2 + 16;
+    // El espacio que sobra en pantallas altas se reparte para que el conjunto quede centrado
+    // y el tablero siga pegado al panel de objetivos.
     const extra = Math.max(0, H - fixed);
-    const boardY = hudY + hudH + V.gapTop + extra * (V.ext != null ? V.ext : 0.32);
-    const barY = boardY + bh + 26 + extra * 0.22;
-    const boostY = Math.min(H - 14 - V.boost * 1.25, barY + 46 + V.boost + extra * 0.3);
+    const hudY = top + extra * 0.22;
+    const boardY = hudY + hudH + V.gapTop + extra * V.ext;
+    const barY = boardY + bh + 26 + extra * 0.14;
+    const boostY = Math.min(H - 14 - V.boost * 1.25, barY + 46 + V.boost + extra * 0.2);
     game.lay = { hudY, hudH, cell, bx: (W - bw) / 2, by: boardY, bw, bh, barY, boostY };
   }
   const cellX = (c) => game.lay.bx + (c + 0.5) * game.lay.cell;
@@ -640,7 +638,7 @@
   }
   function drawHud() {
     const l = game.lay, tr = game.tr;
-    const hx = LV().hx || 14;
+    const hx = LV().hx;
     Art.panel(g, hx, l.hudY, W - hx * 2, l.hudH, 20);
     Art.text(g, 'OBJETIVO', 34, l.hudY + 24, 14, '#ffd66b', { al: 'left', stroke: '#2a0f4a', sw: 4 });
     const n = tr.goals.length, gw = n === 3 ? 76 : 92;
@@ -713,7 +711,7 @@
   }
   function cachedBoard() {
     const l = game.lay, b = game.board, cs = l.cell;
-    const key = 'board' + game.L.id + '_' + cs + LAYV, V = LV(), [f1, f2, f3] = V.frame;
+    const key = 'board' + game.L.id + '_' + cs, V = LV(), [f1, f2, f3] = V.frame;
     let c0 = bgCache.get(key);
     if (!c0) {
       const pad = 14;
@@ -1743,7 +1741,6 @@
     toPage: (x, y) => { const k = cv.getBoundingClientRect(); return [k.left + (x * k.width) / W, k.top + (y * k.height) / H]; },
     focusLevel: (id) => { const [, y] = nodePos(id - 1); map.scroll = clamp(mapContentH() - H - (y - H * 0.5), 0, map.max); map.vel = 0; },
     touch: () => persist(),
-    setLayout: (v) => { LAYV = v; layoutGame(); },
     buttons: () => btns.map((b) => ({ id: b.id, x: b.x + b.w / 2, y: b.y + b.h / 2, layer: b.layer })),
   };
 
