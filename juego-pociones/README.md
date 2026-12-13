@@ -82,8 +82,11 @@ Abre el juego en Chromium con cuatro tamaños de pantalla (móvil, móvil peque�
 
 ```bash
 node juego-pociones/tests/cuenta.cjs
+node juego-pociones/tests/ventanas.cjs /tmp/ventanas
 node juego-pociones/tests/aleatorio.cjs 1 600
 ```
+
+`ventanas.cjs` abre todas las ventanas del juego (regalo, tienda, cuenta, ajustes, nivel, pausa, derrota y victoria) y guarda una captura de cada una.
 
 `cuenta.cjs` comprueba el código de transferencia (copiar, borrar, recuperar y rechazar un código dañado) y la nube con dos «teléfonos» simulados.
 

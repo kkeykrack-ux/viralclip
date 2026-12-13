@@ -2789,7 +2789,9 @@ void main() {
     g.save(); g.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 12; i++) {
       const k = (now * 0.08 + i / 12) % 1, x = 119 + Math.sin(k * 7 + now * 0.6) * 26 * k, y = 324 - k * 240;
-      g.fillStyle = `hsla(${300 - k * 140},90%,70%,${0.26 * (1 - k) * Math.min(1, k * 8)})`; g.beginPath(); g.arc(x, y, 10 + k * 26, 0, TAU); g.fill();
+      const fadeTop = Math.max(0, Math.min(1, (sceneY(T, y) - (T.compact ? 200 : 296)) / 70));
+      if (fadeTop <= 0) continue;
+      g.fillStyle = `hsla(${300 - k * 140},90%,70%,${0.26 * (1 - k) * Math.min(1, k * 8) * fadeTop})`; g.beginPath(); g.arc(x, y, 10 + k * 26, 0, TAU); g.fill();
     }
     g.restore();
     Art.cauldron(g, W / 2 + 20, 482, 1.0, '#ff5fc0', now);
@@ -2809,6 +2811,38 @@ void main() {
     Art.sparkle(g, W / 2 + 152, T.logoY + T.logoS * 0.95, 7 + Math.cos(now * 3) * 2, '#fff');
     titleUI();
   }
+  /* Monedas (arriba a la derecha): al tocarlas se abre la tienda. Igual en la portada y en el mapa. */
+  function coinChip(y) {
+    const pc = btn('coins', W - 138, y, 126, 44 + (y < 16 ? 0 : 6), () => { Snd.init(); Snd.play('click'); modal = { type: 'shop', from: screen }; });
+    const d1 = pc ? 1 : 0, h = y < 16 ? 44 : 50, cy = y + h / 2 + d1;
+    glassBox(W - 138, y + d1, 126, h, h / 2, 0.55);
+    Art.coin(g, W - 112, cy, 13);
+    Art.text(g, save.coins.toLocaleString('es-ES'), W - 70, cy + 6, 16, '#fff', { font: 'body', weight: 900, maxW: 52 });
+    g.beginPath(); g.arc(W - 33, cy, 12.5, 0, TAU); g.fillStyle = '#2ecc71'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+    Art.text(g, '+', W - 33, cy + 6.5, 18, '#fff', { font: 'body' });
+  }
+  function giftItem() {
+    const gd = giftDay();
+    return ['gift', 'Regalo', (q, x, y, r) => Art.gift(q, x, y, r * 0.6), () => {
+      modal = gd ? { type: 'gift', day: gd, claimed: false } : { type: 'gift', day: Math.max(1, save.giftStreak || 1), claimed: true };
+      if (gd) Snd.play('gift');
+    }, gd > 0];
+  }
+  /* Barra inferior con botones redondos y su nombre debajo. Igual en la portada y en el mapa. */
+  function bottomBar(items) {
+    glassBox(18, H - 96, W - 36, 82, 26, 0.5);
+    items.forEach(([id, lb, ic, act, badge], i) => {
+      const x = 18 + (W - 36) * (i + 0.5) / items.length, y = H - 64;
+      const p = btn(id, x - 36, y - 30, 72, 76, () => { Snd.init(); Snd.play('click'); act(); });
+      Art.roundBtn(g, x, y, 24, ic, null, p);
+      if (badge) {
+        const sc = 1 + Math.max(0, Math.sin(now * 4)) * 0.12;
+        g.beginPath(); g.arc(x + 18, y - 18, 9 * sc, 0, TAU); g.fillStyle = '#ff3b6b'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+        Art.text(g, '!', x + 18, y - 13.5, 13, '#fff', { font: 'body' });
+      }
+      Art.text(g, lb, x, H - 24, 12.5, 'rgba(255,255,255,.92)', { font: 'body', weight: 900 });
+    });
+  }
   function titleUI() {
     const C = PR.Cuenta && PR.Cuenta.cloud, st = C ? C.state : 'off';
     const lvl = Math.min(save.unlocked, LEVELS.length), world = WORLDS[LEVELS[lvl - 1].world].name;
@@ -2822,14 +2856,7 @@ void main() {
     Art.text(g, synced && C.name ? C.name : 'Aprendiz de bruja', 64, 37 + d0, 15, '#fff', { al: 'left', font: 'body', weight: 900, maxW: 118 });
     cloudIcon(71, 51 + d0, 7, cloudColor());
     Art.text(g, `Nivel ${lvl} · ${synced ? 'guardado' : st === 'connecting' ? 'conectando' : 'en este teléfono'}`, 82, 55 + d0, 11, 'rgba(235,225,255,.9)', { al: 'left', font: 'body', weight: 800, maxW: 104 });
-    // monedas: abre la tienda
-    const pc = btn('coins', W - 138, 16, 126, 50, () => { Snd.init(); Snd.play('click'); modal = { type: 'shop', from: 'title' }; });
-    const d1 = pc ? 1 : 0;
-    glassBox(W - 138, 16 + d1, 126, 50, 25);
-    Art.coin(g, W - 112, 41 + d1, 14);
-    Art.text(g, save.coins.toLocaleString('es-ES'), W - 70, 47 + d1, 16, '#fff', { font: 'body', weight: 900, maxW: 52 });
-    g.beginPath(); g.arc(W - 33, 41 + d1, 13, 0, TAU); g.fillStyle = '#2ecc71'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
-    Art.text(g, '+', W - 33, 47.5 + d1, 18, '#fff', { font: 'body' });
+    coinChip(16);
     // JUGAR
     const by = H - 208;
     g.fillStyle = Art.RG(g, W / 2, by + 38, 0, 170, [[0, 'rgba(255,190,90,.25)'], [1, 'rgba(255,190,90,0)']]); g.fillRect(0, by - 140, W, 340);
@@ -2842,25 +2869,12 @@ void main() {
     Art.button3d(g, 70, by, 250, 76, 'JUGAR', '#ffe58a', '#f08a1a', '#7a3a00', 36, pr);
     g.restore();
     // menú inferior
-    const gd = giftDay();
-    const items = [
+    bottomBar([
       ['shop', 'Tienda', (q, x, y, r) => Art.coin(q, x, y, r * 0.55), () => { modal = { type: 'shop', from: 'title' }; }],
-      ['gift', 'Regalo', (q, x, y, r) => Art.gift(q, x, y, r * 0.6), () => { modal = gd ? { type: 'gift', day: gd, claimed: false } : { type: 'gift', day: Math.max(1, save.giftStreak || 1), claimed: true }; if (gd) Snd.play('gift'); }, gd > 0],
+      giftItem(),
       ['account-open', 'Cuenta', (q, x, y, r) => cloudIcon(x, y + 2, r * 0.62, cloudColor()), () => { modal = { type: 'account' }; }],
       ['settings', 'Ajustes', (q, x, y, r) => Art.gear(q, x, y, r * 0.62), () => { modal = { type: 'settings' }; }],
-    ];
-    glassBox(18, H - 96, W - 36, 82, 26, 0.42);
-    items.forEach(([id, lb, ic, act, badge], i) => {
-      const x = 18 + (W - 36) * (i + 0.5) / 4, y = H - 64;
-      const p = btn(id, x - 36, y - 30, 72, 76, () => { Snd.init(); Snd.play('click'); act(); });
-      Art.roundBtn(g, x, y, 24, ic, null, p);
-      if (badge) {
-        const s = 1 + Math.max(0, Math.sin(now * 4)) * 0.12;
-        g.beginPath(); g.arc(x + 18, y - 18, 9 * s, 0, TAU); g.fillStyle = '#ff3b6b'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
-        Art.text(g, '!', x + 18, y - 13.5, 13, '#fff', { font: 'body' });
-      }
-      Art.text(g, lb, x, H - 24, 12.5, 'rgba(255,255,255,.92)', { font: 'body', weight: 900 });
-    });
+    ]);
   }
 
   /* ================== MAPA ================== */
@@ -3006,35 +3020,29 @@ void main() {
     }
     // cabecera
     g.fillStyle = Art.LG(g, 0, 0, 0, 120, [[0, 'rgba(10,20,15,.96)'], [1, 'rgba(10,20,15,0)']]); g.fillRect(0, 0, W, 120);
-    pill(14, 14, 104, (q, x, y) => Art.star(q, x, y, 10), String(totalStars()), null);
-    pill(W - 136, 14, 122, (q, x, y) => Art.coin(q, x, y, 9), save.coins.toLocaleString('es-ES'), () => { modal = { type: 'shop', from: 'map' }; });
+    glassBox(12, 14, 110, 44, 22, 0.55);
+    Art.star(g, 36, 36, 13);
+    Art.text(g, String(totalStars()), 82, 42, 17, '#fff', { font: 'body', weight: 900, maxW: 56 });
+    coinChip(14);
     const wv = worldAtY(off + H * 0.55), wl = WORLD_LOOK[wv];
-    Art.panel(g, 70, 58, W - 140, 50, 18, wl.panel[0], wl.panel[1]);
-    Art.text(g, WORLDS[wv].name, W / 2, 92, 24, '#fff', { stroke: wl.stroke, sw: 5, maxW: W - 170 });
+    Art.panel(g, 76, 66, W - 152, 44, 18, wl.panel[0], wl.panel[1]);
+    Art.text(g, `Mundo ${wv + 1}`, W / 2, 82, 10.5, 'rgba(255,255,255,.75)', { font: 'body', weight: 900 });
+    Art.text(g, WORLDS[wv].name, W / 2, 102, 20, '#fff', { stroke: wl.stroke, sw: 5, maxW: W - 180 });
     // barra inferior
-    g.fillStyle = Art.LG(g, 0, H - 96, 0, H, [[0, 'rgba(18,8,36,0)'], [0.45, 'rgba(18,8,36,.92)'], [1, '#120626']]); g.fillRect(0, H - 96, W, 96);
-    const p1 = btn('home', 34, H - 72, 52, 52, () => { Snd.play('click'); go('title'); });
-    Art.roundBtn(g, 60, H - 46, 25, (q, x, y, r) => Art.home(q, x, y, r * 0.62), null, p1);
-    const p2 = btn('shop', W / 2 - 26, H - 72, 52, 52, () => { Snd.play('click'); modal = { type: 'shop', from: 'map' }; });
-    Art.roundBtn(g, W / 2, H - 46, 25, (q, x, y, r) => Art.gift(q, x, y, r * 0.62), null, p2);
-    const p3 = btn('settings', W - 86, H - 72, 52, 52, () => { Snd.play('click'); modal = { type: 'settings' }; });
-    Art.roundBtn(g, W - 60, H - 46, 25, (q, x, y, r) => Art.gear(q, x, y, r * 0.6), null, p3);
+    g.fillStyle = Art.LG(g, 0, H - 120, 0, H, [[0, 'rgba(18,8,36,0)'], [0.5, 'rgba(18,8,36,.75)'], [1, 'rgba(18,8,36,.95)']]); g.fillRect(0, H - 120, W, 120);
+    bottomBar([
+      ['home', 'Inicio', (q, x, y, r) => Art.home(q, x, y, r * 0.62), () => go('title')],
+      ['shop', 'Tienda', (q, x, y, r) => Art.coin(q, x, y, r * 0.55), () => { modal = { type: 'shop', from: 'map' }; }],
+      giftItem(),
+      ['settings', 'Ajustes', (q, x, y, r) => Art.gear(q, x, y, r * 0.62), () => { modal = { type: 'settings' }; }],
+    ]);
     if (!giftOffered && !modal && !fade.then && fade.a < 0.05) {
       giftOffered = true;
       const d = giftDay();
       if (d) { modal = { type: 'gift', day: d, claimed: false }; Snd.play('gift'); }
     }
   }
-  function pill(x, y, w, icon, val, onPlus) {
-    Art.rr(g, x, y, w, 32, 16); g.fillStyle = 'rgba(15,6,30,.8)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,214,120,.6)'; g.stroke();
-    icon(g, x + 17, y + 16);
-    Art.text(g, val, onPlus ? x + w / 2 + 2 : x + w / 2 + 8, y + 22, 16, '#fff', { font: 'body' });
-    if (onPlus) {
-      const pr = btn('pill' + x, x + w - 30, y, 30, 32, () => { Snd.play('click'); onPlus(); });
-      g.beginPath(); g.arc(x + w - 15, y + 16 + (pr ? 1 : 0), 11, 0, TAU); g.fillStyle = '#2ecc71'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
-      Art.text(g, '+', x + w - 15, y + 22 + (pr ? 1 : 0), 17, '#fff', { font: 'body' });
-    }
-  }
+
 
   /* ================== VENTANAS ================== */
   function dim(a = 0.6) { g.fillStyle = `rgba(8,2,20,${a})`; g.fillRect(0, 0, W, H); }
@@ -3055,9 +3063,7 @@ void main() {
   }
   function modalGift(m) {
     const h = 400, y = (H - h) / 2;
-    Art.panel(g, 24, y, W - 48, h, 24);
-    Art.rr(g, W / 2 - 110, y - 24, 220, 48, 24); g.fillStyle = Art.LG(g, 0, y - 24, 0, y + 24, [[0, '#ffe28a'], [1, '#e39a1c']]); g.fill(); g.lineWidth = 3; g.strokeStyle = '#7a4a00'; g.stroke();
-    Art.text(g, 'Regalo diario', W / 2, y + 11, 26, '#fff', { stroke: '#7a4a00', sw: 5 });
+    modalFrame(y, h, 'Regalo diario', 'gold', null, 24);
     Art.text(g, m.claimed ? '¡Vuelve mañana a por más!' : 'Entra cada día para mejorar tu regalo.', W / 2, y + 60, 14, '#e6d8ff', { font: 'body', weight: 700, maxW: W - 90 });
     const bw = 62, gap = 8, rowX = (n) => W / 2 - (n * bw + (n - 1) * gap) / 2;
     DAILY.forEach((c, i) => {
@@ -3083,6 +3089,27 @@ void main() {
   function closeBtn(x, y, onTap) {
     const pr = btn('close', x - 24, y - 24, 48, 48, () => { Snd.play('click'); onTap(); });
     Art.roundBtn(g, x, y, 18, (q, cx, cy, r) => Art.closeIcon(q, cx, cy, r * 0.7), null, pr);
+  }
+  const RIB = {
+    pink: ['#ff9fd8', '#b0127a', '#5a0838'], green: ['#9bff5a', '#2cb33c', '#13631f'], red: ['#ff9fb0', '#c4123c', '#5a0820'],
+    gold: ['#ffe28a', '#e39a1c', '#7a4a00'], purple: ['#b79bff', '#5a32c8', '#24105e'], blue: ['#9fe4ff', '#2a8ad8', '#0a3a6e'],
+  };
+  /* Marco común de todas las ventanas: panel, cinta con el título centrada y botón de cerrar en la esquina. */
+  function modalFrame(y, h, title, rib, onClose, px = 30) {
+    const [c1, c2, ink] = RIB[rib];
+    Art.panel(g, px, y, W - 2 * px, h, 24);
+    g.font = `26px ${Art.FONT_T}`;
+    const tw = Math.min(W - 2 * px - 120, Math.max(160, g.measureText(title).width + 56)), x = W / 2 - tw / 2, ry = y - 26, rh = 50;
+    g.fillStyle = ink;
+    [-1, 1].forEach((sd) => {
+      const ex = sd < 0 ? x - 20 : x + tw + 20, ix = sd < 0 ? x + 10 : x + tw - 10;
+      g.beginPath(); g.moveTo(ix, ry + 12); g.lineTo(ex, ry + 12); g.lineTo(ex + (sd < 0 ? 11 : -11), ry + rh / 2 + 12); g.lineTo(ex, ry + rh + 12); g.lineTo(ix, ry + rh + 12); g.closePath(); g.fill();
+    });
+    Art.rr(g, x, ry, tw, rh, 16); g.fillStyle = Art.LG(g, 0, ry, 0, ry + rh, [[0, c1], [1, c2]]); g.fill();
+    g.lineWidth = 3; g.strokeStyle = '#ffe9a3'; g.stroke();
+    Art.rr(g, x + 8, ry + 5, tw - 16, rh * 0.36, 10); g.fillStyle = 'rgba(255,255,255,.26)'; g.fill();
+    Art.text(g, title, W / 2, ry + rh / 2 + 9.5, 26, '#fff', { stroke: ink, sw: 5, maxW: tw - 28 });
+    if (onClose) closeBtn(W - px - 8, y + 8, onClose);
   }
   function bigBtn(id, x, y, w, h, label, colors, onTap, size = 24, disabled = false) {
     const pr = btn(id, x, y, w, h + 6, () => { if (disabled) { Snd.play('nope'); return; } Snd.play('click'); onTap(); });
@@ -3120,10 +3147,7 @@ void main() {
     const lines = intro ? Art.wrap(g, intro.text, 270, 15) : [];
     const h = 138 + L.goals.length * 40 + 24 + (intro ? 24 + 40 + lines.length * 21 : 0) + 96;
     const y = (H - h) / 2;
-    Art.panel(g, 30, y, W - 60, h, 24);
-    Art.rr(g, W / 2 - 100, y - 24, 200, 48, 24); g.fillStyle = Art.LG(g, 0, y - 24, 0, y + 24, [[0, '#ff9fd8'], [1, '#b0127a']]); g.fill(); g.lineWidth = 3; g.strokeStyle = '#ffe9a3'; g.stroke();
-    Art.text(g, 'Nivel ' + L.id, W / 2, y + 11, 28, '#fff', { stroke: '#5a0838', sw: 5 });
-    closeBtn(W - 42, y + 8, () => { modal = null; });
+    modalFrame(y, h, 'Nivel ' + L.id, 'pink', () => { modal = null; });
     const best = save.stars[L.id] || 0;
     [-1, 0, 1].forEach((d, k) => Art.star(g, W / 2 + d * 40, y + 62 - (d === 0 ? 8 : 0), d === 0 ? 20 : 16, k < best));
     Art.text(g, 'Objetivos', W / 2, y + 108, 18, '#ffd66b', { stroke: '#2a0f4a', sw: 4 });
@@ -3143,13 +3167,12 @@ void main() {
     bigBtn('start', W / 2 - 110, y + h - 74, 220, 58, '¡A cocinar!', GREEN, () => { go('game', () => startLevel(L.id)); });
   }
   function modalPause() {
-    const h = 380, y = (H - h) / 2;
-    Art.panel(g, 40, y, W - 80, h, 24);
-    Art.text(g, 'Pausa', W / 2, y + 50, 34, '#fff', { stroke: '#2a0f4a', sw: 6 });
-    bigBtn('resume', W / 2 - 110, y + 78, 220, 54, 'Continuar', GREEN, () => { modal = null; }, 22);
-    bigBtn('restart', W / 2 - 110, y + 148, 220, 54, 'Reiniciar', PURPLE, () => { if (!game) return; const id = game.L.id; go('game', () => startLevel(id)); }, 22);
-    bigBtn('tomap', W / 2 - 110, y + 218, 220, 54, 'Salir al mapa', PINK, () => { go('map', () => { game = null; focusMap(); }); }, 22);
-    soundToggles(y + h - 60);
+    const h = 350, y = (H - h) / 2;
+    modalFrame(y, h, 'Pausa', 'purple', () => { modal = null; }, 40);
+    bigBtn('resume', W / 2 - 110, y + 54, 220, 54, 'Continuar', GREEN, () => { modal = null; }, 22);
+    bigBtn('restart', W / 2 - 110, y + 122, 220, 54, 'Reiniciar', PURPLE, () => { if (!game) return; const id = game.L.id; go('game', () => startLevel(id)); }, 22);
+    bigBtn('tomap', W / 2 - 110, y + 190, 220, 54, 'Salir al mapa', PINK, () => { go('map', () => { game = null; focusMap(); }); }, 22);
+    soundToggles(y + h - 54);
   }
   function soundToggles(y) {
     const p1 = btn('sfx', W / 2 - 80, y - 24, 48, 48, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(false); Snd.play('click'); });
@@ -3159,9 +3182,7 @@ void main() {
   }
   function modalWin(m) {
     const h = 420, y = (H - h) / 2;
-    Art.panel(g, 30, y, W - 60, h, 24);
-    Art.rr(g, W / 2 - 120, y - 26, 240, 52, 26); g.fillStyle = Art.LG(g, 0, y - 26, 0, y + 26, [[0, '#9bff5a'], [1, '#2cb33c']]); g.fill(); g.lineWidth = 3; g.strokeStyle = '#ffe9a3'; g.stroke();
-    Art.text(g, '¡Nivel superado!', W / 2, y + 11, 26, '#fff', { stroke: '#13631f', sw: 5 });
+    modalFrame(y, h, '¡Nivel superado!', 'green', null);
     [-1, 0, 1].forEach((d, k) => {
       const tk = now - m.t0 - 0.35 - k * 0.35;
       const on = k < m.stars && tk > 0;
@@ -3188,9 +3209,7 @@ void main() {
     const tr = game.tr;
     const left = tr.goals.filter((gl) => tr.left(gl) > 0);
     const h = 300 + left.length * 40, y = (H - h) / 2;
-    Art.panel(g, 30, y, W - 60, h, 24);
-    Art.rr(g, W / 2 - 130, y - 26, 260, 52, 26); g.fillStyle = Art.LG(g, 0, y - 26, 0, y + 26, [[0, '#ff9fb0'], [1, '#c4123c']]); g.fill(); g.lineWidth = 3; g.strokeStyle = '#ffe9a3'; g.stroke();
-    Art.text(g, '¡Sin movimientos!', W / 2, y + 11, 25, '#fff', { stroke: '#5a0820', sw: 5 });
+    modalFrame(y, h, '¡Sin movimientos!', 'red', null);
     Art.text(g, 'Objetivos pendientes', W / 2, y + 62, 17, '#ffd66b', { font: 'body' });
     left.forEach((gl, i) => {
       const gy = y + 96 + i * 40;
@@ -3202,23 +3221,20 @@ void main() {
     const can = save.coins >= 100 && !game.extraBought;
     bigBtn('extra', W / 2 - 125, by, 250, 56, game.extraBought ? 'Ya usado' : '+5 movimientos', GOLD, buyMoves, 22, !can);
     if (!game.extraBought) { Art.coin(g, W / 2 - 18, by + 74, 9); Art.text(g, '100', W / 2 + 12, by + 80, 15, save.coins >= 100 ? '#ffe28a' : '#ff9fb0', { font: 'body' }); }
-    bigBtn('retry', W / 2 - 125, y + h - 84, 120, 52, 'Reintentar', GREEN, () => { if (!game) return; const id = game.L.id; go('game', () => startLevel(id)); }, 18);
-    bigBtn('quit', W / 2 + 5, y + h - 84, 120, 52, 'Mapa', PINK, () => { go('map', () => { game = null; focusMap(); }); }, 18);
+    bigBtn('retry', W / 2 - 150, y + h - 84, 144, 54, 'Reintentar', GREEN, () => { if (!game) return; const id = game.L.id; go('game', () => startLevel(id)); }, 21);
+    bigBtn('quit', W / 2 + 6, y + h - 84, 144, 54, 'Mapa', PINK, () => { go('map', () => { game = null; focusMap(); }); }, 21);
   }
   function modalShop(m) {
     const h = 470, y = (H - h) / 2;
-    Art.panel(g, 24, y, W - 48, h, 24);
-    Art.rr(g, W / 2 - 90, y - 24, 180, 48, 24); g.fillStyle = Art.LG(g, 0, y - 24, 0, y + 24, [[0, '#ffe28a'], [1, '#e39a1c']]); g.fill(); g.lineWidth = 3; g.strokeStyle = '#7a4a00'; g.stroke();
-    Art.text(g, 'Tienda', W / 2, y + 11, 28, '#fff', { stroke: '#7a4a00', sw: 5 });
-    closeBtn(W - 36, y + 8, () => { modal = null; });
+    modalFrame(y, h, 'Tienda', 'gold', () => { modal = null; }, 24);
     Art.coin(g, W / 2 - 34, y + 54, 11); Art.text(g, save.coins.toLocaleString('es-ES'), W / 2 - 18, y + 61, 20, '#ffe28a', { al: 'left', font: 'body' });
     BOOSTERS.forEach((bo, i) => {
       const ry = y + 86 + i * 112;
       Art.rr(g, 40, ry, W - 80, 100, 18); g.fillStyle = m.focus === bo.k ? 'rgba(255,159,216,.16)' : 'rgba(0,0,0,.26)'; g.fill();
       if (m.focus === bo.k) { g.lineWidth = 2; g.strokeStyle = '#ff9fd8'; g.stroke(); }
       Art.roundBtn(g, 84, ry + 50, 30, (q, cx, cy, r) => bo.icon(q, cx, cy, r * 0.9), save.boosters[bo.k], false);
-      Art.text(g, bo.name, 128, ry + 36, 20, '#fff', { al: 'left', stroke: '#2a0f4a', sw: 4 });
-      Art.text(g, bo.desc, 128, ry + 58, 13, '#d9c8f5', { al: 'left', font: 'body', weight: 700, maxW: 130 });
+      Art.text(g, bo.name, 128, ry + 38, 20, '#fff', { al: 'left', stroke: '#2a0f4a', sw: 4 });
+      Art.wrap(g, bo.desc, 124, 13).slice(0, 2).forEach((ln, k) => Art.text(g, ln, 128, ry + 60 + k * 17, 13, '#d9c8f5', { al: 'left', font: 'body', weight: 700, maxW: 126 }));
       const can = save.coins >= bo.price;
       const pr = btn('buy-' + bo.k, 262, ry + 30, 88, 46, () => {
         if (!can) { Snd.play('nope'); return; }
@@ -3232,20 +3248,18 @@ void main() {
     Art.text(g, 'Gana monedas superando niveles y consiguiendo estrellas.', W / 2, y + h - 24, 12.5, '#bfaee0', { font: 'body', weight: 700, maxW: W - 90 });
   }
   function modalSettings(m) {
-    const h = m.confirm ? 300 : 410, y = (H - h) / 2;
-    Art.panel(g, 40, y, W - 80, h, 24);
+    const h = m.confirm ? 286 : 384, y = (H - h) / 2;
     if (m.confirm) {
-      Art.text(g, '¿Borrar el progreso?', W / 2, y + 54, 25, '#fff', { stroke: '#2a0f4a', sw: 5, maxW: W - 120 });
-      Art.wrap(g, 'Se perderán tus estrellas, monedas y niveles desbloqueados.', 250, 15).forEach((ln, i) => Art.text(g, ln, W / 2, y + 92 + i * 21, 15, '#d9c8f5', { font: 'body', weight: 700 }));
-      bigBtn('yes', W / 2 - 110, y + 150, 220, 52, 'Sí, borrar', PINK, () => {
+      modalFrame(y, h, '¿Borrar progreso?', 'red', null, 40);
+      Art.wrap(g, 'Se perderán tus estrellas, monedas y niveles desbloqueados.', 250, 15).forEach((ln, i) => Art.text(g, ln, W / 2, y + 62 + i * 21, 15, '#d9c8f5', { font: 'body', weight: 700 }));
+      bigBtn('yes', W / 2 - 110, y + 136, 220, 52, 'Sí, borrar', PINK, () => {
         save = JSON.parse(JSON.stringify(DEFAULT_SAVE)); save.sound = Snd.sfxOn; save.music = Snd.musicOn; save.ep = Date.now(); persist(); mapDecor = null;
         modal = null; if (screen === 'map') focusMap();
       }, 20);
-      bigBtn('no', W / 2 - 110, y + 216, 220, 52, 'Cancelar', PURPLE, () => { m.confirm = false; }, 20);
+      bigBtn('no', W / 2 - 110, y + 202, 220, 52, 'Cancelar', PURPLE, () => { m.confirm = false; }, 20);
       return;
     }
-    Art.text(g, 'Ajustes', W / 2, y + 50, 32, '#fff', { stroke: '#2a0f4a', sw: 6 });
-    closeBtn(W - 52, y + 8, () => { modal = null; });
+    modalFrame(y, h, 'Ajustes', 'purple', () => { modal = null; }, 40);
     const row = (yy, label, on, toggle, icon) => {
       Art.rr(g, 64, yy, W - 128, 56, 16); g.fillStyle = 'rgba(0,0,0,.26)'; g.fill();
       icon(g, 96, yy + 28, 15, on);
@@ -3254,19 +3268,21 @@ void main() {
       Art.rr(g, W - 140, yy + 14, 62, 30, 15); g.fillStyle = on ? '#2ecc71' : 'rgba(255,255,255,.2)'; g.fill();
       g.beginPath(); g.arc(on ? W - 93 : W - 125, yy + 29 + (pr ? 1 : 0), 12, 0, TAU); g.fillStyle = '#fff'; g.fill();
     };
-    row(y + 80, 'Sonido', save.sound, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(false); }, (q, x, yy, r, on) => Art.speaker(q, x, yy, r, on));
-    row(y + 148, 'Música', save.music, () => { Snd.init(); save.music = !save.music; Snd.setMusic(save.music); persist(false); }, (q, x, yy, r, on) => Art.note(q, x, yy, r, on));
+    row(y + 52, 'Sonido', save.sound, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(false); }, (q, x, yy, r, on) => Art.speaker(q, x, yy, r, on));
+    row(y + 120, 'Música', save.music, () => { Snd.init(); save.music = !save.music; Snd.setMusic(save.music); persist(false); }, (q, x, yy, r, on) => Art.note(q, x, yy, r, on));
     {
-      const yy = y + 216, pa = btn('account', 64, yy, W - 128, 56, () => { Snd.play('click'); modal = { type: 'account', back: 'settings' }; });
+      const yy = y + 188, pa = btn('account', 64, yy, W - 128, 56, () => { Snd.play('click'); modal = { type: 'account', back: 'settings' }; });
       Art.rr(g, 64, yy + (pa ? 1 : 0), W - 128, 56, 16); g.fillStyle = Art.LG(g, 0, yy, 0, yy + 56, [[0, '#7a52e0'], [1, '#4a2aa8']]); g.fill();
       g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.25)'; g.stroke();
       cloudIcon(96, yy + 28 + (pa ? 1 : 0), 15, cloudColor());
       Art.text(g, 'Cuenta y progreso', 122, yy + 34 + (pa ? 1 : 0), 18, '#fff', { al: 'left', font: 'body' });
       Art.text(g, '›', W - 88, yy + 37 + (pa ? 1 : 0), 28, '#fff', { font: 'body' });
     }
-    const pr = btn('reset', W / 2 - 90, y + 296, 180, 40, () => { Snd.play('click'); m.confirm = true; });
-    Art.text(g, 'Borrar progreso', W / 2, y + 322 + (pr ? 1 : 0), 15, '#ff9fb0', { font: 'body', weight: 800 });
-    Art.text(g, 'Pociones Revueltas · versión 1.0', W / 2, y + h - 22, 12, '#8f7fb0', { font: 'body', weight: 700 });
+    const pr = btn('reset', W / 2 - 90, y + 262, 180, 40, () => { Snd.play('click'); m.confirm = true; });
+    Art.text(g, 'Borrar progreso', W / 2, y + 288 + (pr ? 1 : 0), 15, '#ff9fb0', { font: 'body', weight: 800 });
+    g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(70, y + h - 64, W - 140, 1);
+    Art.text(g, 'Pociones Revueltas', W / 2, y + h - 34, 17, Art.LG(g, 0, y + h - 50, 0, y + h - 34, [[0, '#ffe9a3'], [1, '#ff8fd0']]), { stroke: '#2a0f4a', sw: 4 });
+    Art.text(g, 'versión 1.1', W / 2, y + h - 16, 11.5, '#8f7fb0', { font: 'body', weight: 800 });
   }
 
   /* ---------- cuenta y progreso ---------- */
@@ -3314,24 +3330,21 @@ void main() {
     const card = (yy, hh) => { Art.rr(g, 44, yy, W - 88, hh, 18); g.fillStyle = 'rgba(0,0,0,.26)'; g.fill(); };
     if (m.importing) {
       const d = m.importing, st = Object.values(d.stars).reduce((a, b) => a + b, 0);
-      const h = 330, y = (H - h) / 2;
-      Art.panel(g, 32, y, W - 64, h, 24);
-      Art.text(g, '¿Usar este progreso?', W / 2, y + 52, 24, '#fff', { stroke: '#2a0f4a', sw: 5, maxW: W - 110 });
-      card(y + 78, 74);
-      Art.text(g, `Nivel ${Math.min(d.unlocked, LEVELS.length)}  ·  ${st} estrellas  ·  ${d.coins} monedas`, W / 2, y + 112, 15, '#ffe28a', { font: 'body', weight: 900, maxW: W - 110 });
-      Art.text(g, 'Sustituirá el progreso de este dispositivo.', W / 2, y + 136, 13, '#d9c8f5', { font: 'body', weight: 700, maxW: W - 110 });
-      bigBtn('imp-yes', W / 2 - 110, y + 176, 220, 52, 'Sí, recuperar', GREEN, () => applyImport(d), 20);
-      bigBtn('imp-no', W / 2 - 110, y + 244, 220, 52, 'Cancelar', PURPLE, () => { m.importing = null; }, 20);
+      const h = 306, y = (H - h) / 2;
+      modalFrame(y, h, '¿Usar este código?', 'green', null, 32);
+      card(y + 50, 74);
+      Art.text(g, `Nivel ${Math.min(d.unlocked, LEVELS.length)}  ·  ${st} estrellas  ·  ${d.coins} monedas`, W / 2, y + 84, 15, '#ffe28a', { font: 'body', weight: 900, maxW: W - 110 });
+      Art.text(g, 'Sustituirá el progreso de este dispositivo.', W / 2, y + 108, 13, '#d9c8f5', { font: 'body', weight: 700, maxW: W - 110 });
+      bigBtn('imp-yes', W / 2 - 110, y + 152, 220, 52, 'Sí, recuperar', GREEN, () => applyImport(d), 20);
+      bigBtn('imp-no', W / 2 - 110, y + 220, 220, 52, 'Cancelar', PURPLE, () => { m.importing = null; }, 20);
       return;
     }
-    const h = 540, y = (H - h) / 2;
-    Art.panel(g, 24, y, W - 48, h, 24);
-    Art.text(g, 'Cuenta', W / 2, y + 50, 32, '#fff', { stroke: '#2a0f4a', sw: 6 });
-    closeBtn(W - 40, y + 8, () => { modal = m.back ? { type: m.back } : null; });
+    const h = 526, y = (H - h) / 2;
+    modalFrame(y, h, 'Cuenta', 'blue', () => { modal = m.back ? { type: m.back } : null; }, 24);
     // resumen
-    Art.text(g, `Nivel ${save.unlocked}  ·  ${totalStars()} estrellas  ·  ${save.coins} monedas`, W / 2, y + 82, 14, '#ffe28a', { font: 'body', weight: 900, maxW: W - 90 });
+    Art.text(g, `Nivel ${save.unlocked}  ·  ${totalStars()} estrellas  ·  ${save.coins} monedas`, W / 2, y + 64, 14, '#ffe28a', { font: 'body', weight: 900, maxW: W - 90 });
     // nube
-    let yy = y + 102;
+    let yy = y + 84;
     card(yy, 150);
     cloudIcon(80, yy + 36, 20, cloudColor());
     Art.text(g, 'Guardado en la nube', 110, yy + 32, 18, '#fff', { al: 'left', font: 'body', maxW: W - 170 });
@@ -3341,7 +3354,7 @@ void main() {
     Art.text(g, l2, W / 2, yy + 116, 13, '#d9c8f5', { font: 'body', weight: 700, maxW: W - 110 });
     if (cloudColor() !== '#c9b8ff') Art.text(g, 'Abre el juego con la misma cuenta en el teléfono nuevo.', W / 2, yy + 138, 11.5, '#9f8cc8', { font: 'body', weight: 700, maxW: W - 110 });
     // código
-    yy = y + 268;
+    yy = y + 250;
     card(yy, 196);
     Art.text(g, 'Código de transferencia', W / 2, yy + 32, 18, '#fff', { font: 'body', maxW: W - 110 });
     Art.wrap(g, 'Sirve en cualquier teléfono, sin cuenta. Guárdalo y pégalo en el nuevo.', W - 120, 13).forEach((ln, i) => Art.text(g, ln, W / 2, yy + 56 + i * 18, 13, '#d9c8f5', { font: 'body', weight: 700 }));
