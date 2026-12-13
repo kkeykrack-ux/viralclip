@@ -66,6 +66,17 @@ async function phone(browser, withCloud) {
   try {
     /* ---- 1) código de transferencia ---- */
     const A = await phone(browser, false);
+    // botones de la portada
+    for (const [id, want] of [['profile', 'account'], ['coins', 'shop'], ['shop', 'shop'], ['account-open', 'account'], ['settings', 'settings'], ['gift', 'gift']]) {
+      await A.tap(id);
+      if ((await A.P('window.__pociones.modal')) !== want) fail(`la portada: ${id} no abrió ${want}`);
+      if (want === 'gift') { await A.tap('claim'); await A.tap('claim'); }
+      else await A.tap('close');
+      if (await A.P('window.__pociones.modal')) fail(`la portada: ${id} no se cerró`);
+    }
+    await A.tap('gift');
+    if (!(await A.P('window.__pociones.modal')) ) fail('el regalo ya recogido no abrió');
+    await A.tap('claim');
     await A.toMap();
     await A.P(`(() => { const s = window.__pociones.save; s.unlocked = 12; s.coins = 777; for (let i = 1; i < 12; i++) { s.stars[i] = 1 + i % 3; s.best[i] = 1000 * i; } s.boosters.fire = 9; window.__pociones.touch(); })()`);
     await A.tap('settings'); await A.shot('1-ajustes');

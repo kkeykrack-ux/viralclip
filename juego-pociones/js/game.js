@@ -125,19 +125,89 @@
     q.fillStyle = Art.RG(q, W / 2, H * 0.45, 40, H * 0.75, [[0, 'rgba(120,200,255,.2)'], [1, 'rgba(0,0,0,0)']]); q.fillRect(0, 0, W, H);
     bokeh(q, 40, ['rgba(190,235,255,.2)', 'rgba(130,180,255,.18)', 'rgba(255,255,255,.12)'], 0, H, rnd);
   }
+  /* ---------- portada: cabaña al atardecer ----------
+   * La escena se diseña en un espacio de 390×844 y se encaja entre el logotipo y el botón JUGAR,
+   * así se ve completa en cualquier alto de pantalla. */
+  function titleLay() {
+    const compact = H < 740;
+    const top = compact ? 200 : 290, bot = H - 256;
+    const k = Math.min(1.12, (bot - top) / 298);
+    const off = Math.max(0, (bot - top) - 298 * k) * 0.5;
+    return { compact, k, oy: top + off, logoY: compact ? 108 : 146, logoS: compact ? 50 : 64 };
+  }
+  function sceneT(q, T) { q.translate(W / 2, T.oy); q.scale(T.k, T.k); q.translate(-W / 2, -290); }
+  const sceneY = (T, y) => T.oy + (y - 290) * T.k;
   function drawTitleBg(q) {
-    const rnd = seeded(5);
-    q.fillStyle = Art.LG(q, 0, 0, 0, H, [[0, '#0c0626'], [0.45, '#33155e'], [1, '#5a1f6e']]); q.fillRect(0, 0, W, H);
-    for (let i = 0; i < 130; i++) { q.fillStyle = `rgba(255,255,255,${rnd() * 0.8})`; q.fillRect(rnd() * W, rnd() * H * 0.45, 1.4, 1.4); }
-    q.fillStyle = Art.RG(q, 300, 110, 10, 130, [[0, 'rgba(255,240,200,.32)'], [1, 'rgba(255,240,200,0)']]); q.beginPath(); q.arc(300, 110, 130, 0, TAU); q.fill();
-    q.beginPath(); q.arc(300, 110, 44, 0, TAU); q.fillStyle = Art.RG(q, 288, 98, 5, 48, [[0, '#fffbe8'], [1, '#f0d9a0']]); q.fill();
-    q.fillStyle = 'rgba(200,170,110,.35)'; [[285, 100, 8], [310, 122, 6], [298, 88, 4]].forEach(([a, b, r]) => { q.beginPath(); q.arc(a, b, r, 0, TAU); q.fill(); });
-    const hy = H * 0.6;
-    q.fillStyle = '#1a0b30'; q.beginPath(); q.moveTo(0, hy + 20);
-    for (let i = 0; i <= W + 24; i += 24) q.lineTo(i, hy - Math.abs(Math.sin(i * 0.05)) * 40 - rnd() * 26);
-    q.lineTo(W, H); q.lineTo(0, H); q.fill();
-    for (let i = 0; i < 14; i++) { const tx = rnd() * W, ty = hy + rnd() * 40, k = 0.7 + rnd() * 0.7; q.fillStyle = '#120722'; q.beginPath(); q.moveTo(tx, ty - 90 * k); q.lineTo(tx - 26 * k, ty); q.lineTo(tx + 26 * k, ty); q.fill(); }
-    q.fillStyle = Art.LG(q, 0, hy + 40, 0, H, [[0, '#241040'], [1, '#0e0520']]); q.fillRect(0, hy + 40, W, H - hy - 40);
+    const T = titleLay(), rnd = seeded(202);
+    const hz = sceneY(T, 470);
+    q.fillStyle = Art.LG(q, 0, 0, 0, hz, [[0, '#2a1458'], [0.35, '#7a2a7a'], [0.62, '#e0567a'], [0.85, '#ff9a5a'], [1, '#ffc27a']]); q.fillRect(0, 0, W, H);
+    for (let i = 0; i < 80; i++) { const a = rnd(); q.fillStyle = `rgba(255,255,255,${0.15 + a * 0.7})`; q.beginPath(); q.arc(rnd() * W, rnd() * hz * 0.45, 0.4 + rnd() * 1.1, 0, TAU); q.fill(); }
+    q.save(); sceneT(q, T);
+    const sx = W * 0.66, sy = 371;
+    q.fillStyle = Art.RG(q, sx, sy, 0, 250, [[0, 'rgba(255,200,120,.5)'], [1, 'rgba(255,200,120,0)']]); q.beginPath(); q.arc(sx, sy, 250, 0, TAU); q.fill();
+    q.beginPath(); q.arc(sx, sy, 58, 0, TAU); q.fillStyle = Art.RG(q, sx, sy - 10, 10, 58, [[0, '#fffbe0'], [1, '#ffc46a']]); q.fill();
+    q.fillStyle = 'rgba(255,170,200,.25)'; [[60, 250, 90], [300, 300, 110], [170, 350, 70]].forEach(([x, y, w]) => { q.beginPath(); q.ellipse(x, y, w, 12, 0, 0, TAU); q.fill(); });
+    const ridge = (y0, amp, col, f, ph) => { q.fillStyle = col; q.beginPath(); q.moveTo(-300, 2000); for (let x = -300; x <= W + 300; x += 6) q.lineTo(x, y0 - Math.sin(x * f + ph) * amp - Math.sin(x * f * 2.7 + ph) * amp * 0.3); q.lineTo(W + 300, 2000); q.fill(); };
+    ridge(422, 26, '#b2477a', 0.018, 1); ridge(464, 30, '#7a2f6e', 0.013, 3);
+    // cabaña de la bruja
+    const hx = 92, hy = 464;
+    q.fillStyle = '#3a1650'; q.beginPath(); q.moveTo(hx - 46, hy); q.lineTo(hx - 46, hy - 50); q.lineTo(hx - 58, hy - 50); q.lineTo(hx - 8, hy - 108); q.lineTo(hx + 22, hy - 80); q.lineTo(hx + 52, hy - 112); q.lineTo(hx + 46, hy - 50); q.lineTo(hx + 40, hy - 50); q.lineTo(hx + 40, hy); q.fill();
+    q.fillRect(hx + 20, hy - 128, 14, 40);
+    [[hx - 28, hy - 40], [hx + 12, hy - 40], [hx - 8, hy - 80]].forEach(([x, y]) => {
+      q.fillStyle = Art.RG(q, x + 7, y + 8, 0, 26, [[0, 'rgba(255,210,110,.6)'], [1, 'rgba(255,210,110,0)']]); q.beginPath(); q.arc(x + 7, y + 8, 26, 0, TAU); q.fill();
+      Art.rr(q, x, y, 14, 16, 3); q.fillStyle = '#ffd37a'; q.fill();
+    });
+    ridge(506, 18, '#4a1b5a', 0.02, 5);
+    for (let i = 0; i < 10; i++) { const x = 220 + rnd() * 190, y = 506 + rnd() * 12, s = 0.6 + rnd() * 0.7; q.fillStyle = '#2c0f3e'; q.beginPath(); q.moveTo(x, y - 110 * s); q.lineTo(x - 26 * s, y); q.lineTo(x + 26 * s, y); q.fill(); }
+    q.fillStyle = Art.LG(q, 0, 506, 0, 900, [[0, '#2c0f3e'], [1, '#12061e']]); q.fillRect(-300, 506, W + 600, 1500);
+    // claro con césped y setas gigantes
+    q.fillStyle = Art.LG(q, 0, 476, 0, 566, [[0, '#3c8a4a'], [1, '#173a24']]); q.beginPath(); q.ellipse(W / 2, 534, 190, 48, 0, 0, TAU); q.fill();
+    const M = PR.Modelos;
+    if (M && M.available()) {
+      q.drawImage(M.get(0, { res: 512 }), -34, 396, 165, 165);
+      q.save(); q.translate(W + 8, 466); q.scale(-1, 1); q.drawImage(M.get(0, { res: 512 }), 0, 0, 120, 120); q.restore();
+    } else { Art.drawPiece(q, { t: 0, sp: null }, 48, 478, 100); Art.drawPiece(q, { t: 0, sp: null }, W - 38, 524, 72); }
+    q.restore();
+  }
+  function drawTitleVignette(q) {
+    q.fillStyle = Art.RG(q, W / 2, H * 0.45, H * 0.28, H * 0.78, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.5)']]); q.fillRect(0, 0, W, H);
+  }
+  /* Logotipo: letras con rebote, relieve de color, contorno, cara con degradado y brillo. */
+  function logoWord(q, txt, cx, cy, size, face, side, arc, rot) {
+    const font = `${size}px ${Art.FONT_T}`;
+    q.font = font;
+    const ws = [...txt].map((c) => q.measureText(c).width), sp = -1;
+    const total = ws.reduce((a, b) => a + b, 0) + sp * (txt.length - 1);
+    let x = -total / 2;
+    const L = [...txt].map((c, i) => { const k = (i + 0.5) / txt.length - 0.5; const l = { c, x: x + ws[i] / 2, y: k * k * arc * size * 4 - (i % 2 ? size * 0.03 : 0), r: k * arc * 1.4 + (i % 2 ? 0.035 : -0.035) }; x += ws[i] + sp; return l; });
+    q.save(); q.translate(cx, cy); q.rotate(rot);
+    const each = (fn) => L.forEach((l) => { q.save(); q.translate(l.x, l.y); q.rotate(l.r); q.font = font; q.textAlign = 'center'; q.textBaseline = 'alphabetic'; q.lineJoin = 'round'; fn(l); q.restore(); });
+    each((l) => { q.fillStyle = 'rgba(10,2,24,.55)'; q.shadowColor = 'rgba(10,2,24,.6)'; q.shadowBlur = 18; q.shadowOffsetY = 10; q.fillText(l.c, 0, 6); });
+    const D = Math.round(size * 0.13);
+    each((l) => { q.lineWidth = size * 0.2; q.strokeStyle = '#1c0838'; for (let d = D; d >= 0; d -= 2) q.strokeText(l.c, 0, d + 2); });
+    each((l) => { q.fillStyle = side; q.strokeStyle = side; q.lineWidth = size * 0.06; for (let d = D; d > 0; d--) { q.fillText(l.c, 0, d); q.strokeText(l.c, 0, d); } });
+    each((l) => {
+      q.fillStyle = Art.LG(q, 0, -size * 0.78, 0, 0, face); q.fillText(l.c, 0, 0);
+      q.save(); q.beginPath(); q.rect(-size, -size, size * 2, size * 0.62); q.clip(); q.lineWidth = size * 0.035; q.strokeStyle = 'rgba(255,255,255,.55)'; q.strokeText(l.c, 0, 0); q.restore();
+      q.save(); q.beginPath(); q.ellipse(0, -size * 0.62, size * 0.7, size * 0.26, 0, 0, TAU); q.clip(); q.fillStyle = 'rgba(255,255,255,.38)'; q.fillText(l.c, 0, 0); q.restore();
+    });
+    q.restore();
+  }
+  function drawTitleLogo(q) {
+    const T = titleLay(), y = T.logoY, sz = T.logoS;
+    logoWord(q, 'POCIONES', W / 2, y, sz, [[0, '#fffbe0'], [0.45, '#ffd65a'], [1, '#e88a14']], '#8a4a06', 0.05, -0.03);
+    logoWord(q, 'REVUELTAS', W / 2, y + sz * 1.02, sz * 0.9, [[0, '#fff0fa'], [0.45, '#ff7fd0'], [1, '#c4168a']], '#7a0c58', -0.03, 0.02);
+    if (T.compact) return;
+    // cinta
+    const txt = 'El taller mágico de la bruja', ry = 250, h = 34;
+    q.font = `900 14.5px ${Art.FONT_B}`;
+    const w = Math.min(300, q.measureText(txt).width + 60), x = W / 2 - w / 2;
+    q.fillStyle = '#4e0a36';
+    [-1, 1].forEach((sd) => { const ex = sd < 0 ? x - 18 : x + w + 18, ix = sd < 0 ? x + 6 : x + w - 6; q.beginPath(); q.moveTo(ix, ry + 6); q.lineTo(ex, ry + 6); q.lineTo(ex + (sd < 0 ? 10 : -10), ry + h / 2 + 6); q.lineTo(ex, ry + h + 6); q.lineTo(ix, ry + h + 6); q.fill(); });
+    q.fillStyle = Art.LG(q, 0, ry, 0, ry + h, [[0, '#c0418a'], [1, '#8a1e62']]);
+    q.beginPath(); q.moveTo(x, ry); q.quadraticCurveTo(W / 2, ry - 8, x + w, ry); q.lineTo(x + w, ry + h); q.quadraticCurveTo(W / 2, ry + h - 8, x, ry + h); q.closePath(); q.fill();
+    q.lineWidth = 2; q.strokeStyle = 'rgba(255,255,255,.35)'; q.stroke();
+    Art.text(q, txt, W / 2, ry + h / 2 + 4.5, 14.5, '#fff', { font: 'body', weight: 900, stroke: '#4e0a36', sw: 3 });
   }
 
   /* ---------- partículas ---------- */
@@ -653,32 +723,87 @@
   }
 
   /* ================== PORTADA ================== */
+  function glassBox(x, y, w, h, r, a = 0.4) { Art.rr(g, x, y, w, h, r); g.fillStyle = `rgba(14,5,32,${a})`; g.fill(); g.lineWidth = 1.5; g.strokeStyle = 'rgba(255,255,255,.22)'; g.stroke(); }
   function drawTitle() {
+    const T = titleLay();
     cachedBg('title', drawTitleBg);
-    const cy = H * 0.66;
-    Art.cauldron(g, W / 2, cy, 1.2, '#6dff5a', now);
-    const items = [[0, 62, 0.5], [2, 330, 0.48], [4, 300, 0.36], [1, 80, 0.36], [5, 44, 0.64], [3, 350, 0.64]];
-    items.forEach(([t, x, fy], i) => {
-      const y = H * fy + Math.sin(now * 1.6 + i) * 6;
-      g.save(); g.translate(x, y); g.rotate(Math.sin(now + i) * 0.15); Art.drawPiece(g, { t, sp: null }, 0, 0, 48); g.restore();
+    // capa animada de la escena
+    g.save(); sceneT(g, T);
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 12; i++) {
+      const k = (now * 0.08 + i / 12) % 1, x = 119 + Math.sin(k * 7 + now * 0.6) * 26 * k, y = 324 - k * 240;
+      g.fillStyle = `hsla(${300 - k * 140},90%,70%,${0.26 * (1 - k) * Math.min(1, k * 8)})`; g.beginPath(); g.arc(x, y, 10 + k * 26, 0, TAU); g.fill();
+    }
+    g.restore();
+    Art.cauldron(g, W / 2 + 20, 482, 1.0, '#ff5fc0', now);
+    [[1, 75, 530, 40, 0], [4, 313, 536, 42, 2]].forEach(([t, x, y, s, ph]) => {
+      g.save(); g.translate(x, y + Math.sin(now * 1.4 + ph) * 4); g.rotate(Math.sin(now * 0.9 + ph) * 0.12); Art.drawPiece(g, { t, sp: null }, 0, 0, s); g.restore();
     });
-    for (let i = 0; i < 10; i++) { const k = (now * 0.2 + i / 10) % 1; Art.sparkle(g, 40 + ((i * 97) % 310), H * 0.58 - k * H * 0.3, 3 * (1 - k) + 1, ['#fff6a0', '#c9a6ff', '#a6ffc2'][i % 3]); }
-    const ty = H * 0.17;
-    g.save(); g.translate(W / 2, ty); g.rotate(-0.04);
-    Art.text(g, 'POCIONES', 0, 0, 60, Art.LG(g, 0, -60, 0, 0, [[0, '#eaffb0'], [0.5, '#7dff4a'], [1, '#21a83a']]), { stroke: '#1e0a3d', sw: 12, shadow: '#0a0318' });
-    g.restore(); g.save(); g.translate(W / 2, ty + 66); g.rotate(0.03);
-    Art.text(g, 'REVUELTAS', 0, 0, 56, Art.LG(g, 0, -56, 0, 0, [[0, '#ffe0f5'], [0.5, '#ff5fc0'], [1, '#b0127a']]), { stroke: '#1e0a3d', sw: 12, shadow: '#0a0318' });
+    for (let i = 0; i < 26; i++) {
+      const bx = (i * 151) % 390, by = 300 + ((i * 97) % 260), x = bx + Math.sin(now * 0.5 + i) * 14, y = by + Math.cos(now * 0.7 + i * 1.3) * 10;
+      const a = 0.35 + 0.35 * Math.sin(now * 2 + i * 2.1);
+      g.fillStyle = `rgba(255,240,140,${a * 0.5})`; g.beginPath(); g.arc(x, y, 6, 0, TAU); g.fill();
+      g.fillStyle = `rgba(255,248,190,${a + 0.3})`; g.beginPath(); g.arc(x, y, 1.5, 0, TAU); g.fill();
+    }
     g.restore();
-    Art.sparkle(g, 66, ty - 52, 11 + Math.sin(now * 3) * 2, '#fff6a0'); Art.sparkle(g, 334, ty + 82, 8 + Math.cos(now * 3) * 2, '#fff');
-    const by = H - 150;
-    const pr = btn('play', 80, by, 230, 70, () => { Snd.init(); Snd.play('click'); go('map', () => focusMap()); });
+    cachedBg('titleVig', drawTitleVignette);
+    cachedBg('titleLogo', drawTitleLogo);
+    Art.sparkle(g, W / 2 - 150, T.logoY - 46 * T.logoS / 64, 10 + Math.sin(now * 3) * 2.5, '#fff6c0');
+    Art.sparkle(g, W / 2 + 152, T.logoY + T.logoS * 0.95, 7 + Math.cos(now * 3) * 2, '#fff');
+    titleUI();
+  }
+  function titleUI() {
+    const C = PR.Cuenta && PR.Cuenta.cloud, st = C ? C.state : 'off';
+    const lvl = Math.min(save.unlocked, LEVELS.length), world = WORLDS[LEVELS[lvl - 1].world].name;
+    // perfil: abre la cuenta
+    const pp = btn('profile', 12, 16, 178, 50, () => { Snd.init(); Snd.play('click'); modal = { type: 'account' }; });
+    const d0 = pp ? 1 : 0;
+    glassBox(12, 16 + d0, 178, 50, 25);
+    g.beginPath(); g.arc(37, 41 + d0, 20, 0, TAU); g.fillStyle = Art.LG(g, 0, 21, 0, 61, [[0, '#ffd36a'], [1, '#e08a12']]); g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
+    Art.witch(g, 37, 45 + d0, 10);
+    const synced = st === 'ok' || st === 'saving';
+    Art.text(g, synced && C.name ? C.name : 'Aprendiz de bruja', 64, 37 + d0, 15, '#fff', { al: 'left', font: 'body', weight: 900, maxW: 118 });
+    cloudIcon(71, 51 + d0, 7, cloudColor());
+    Art.text(g, `Nivel ${lvl} · ${synced ? 'guardado' : st === 'connecting' ? 'conectando' : 'en este teléfono'}`, 82, 55 + d0, 11, 'rgba(235,225,255,.9)', { al: 'left', font: 'body', weight: 800, maxW: 104 });
+    // monedas: abre la tienda
+    const pc = btn('coins', W - 138, 16, 126, 50, () => { Snd.init(); Snd.play('click'); modal = { type: 'shop', from: 'title' }; });
+    const d1 = pc ? 1 : 0;
+    glassBox(W - 138, 16 + d1, 126, 50, 25);
+    Art.coin(g, W - 112, 41 + d1, 14);
+    Art.text(g, save.coins.toLocaleString('es-ES'), W - 70, 47 + d1, 16, '#fff', { font: 'body', weight: 900, maxW: 52 });
+    g.beginPath(); g.arc(W - 33, 41 + d1, 13, 0, TAU); g.fillStyle = '#2ecc71'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+    Art.text(g, '+', W - 33, 47.5 + d1, 18, '#fff', { font: 'body' });
+    // JUGAR
+    const by = H - 208;
+    g.fillStyle = Art.RG(g, W / 2, by + 38, 0, 170, [[0, 'rgba(255,190,90,.25)'], [1, 'rgba(255,190,90,0)']]); g.fillRect(0, by - 140, W, 340);
+    glassBox(W / 2 - 108, by - 40, 216, 28, 14, 0.5);
+    Art.star(g, W / 2 - 90, by - 26, 8);
+    Art.text(g, `Nivel ${lvl} · ${world}`, W / 2 + 10, by - 21, 12.5, '#fff', { font: 'body', weight: 900, maxW: 170 });
+    const pr = btn('play', 70, by, 250, 76, () => { Snd.init(); Snd.play('click'); go('map', () => focusMap()); });
     const pulse = 1 + Math.sin(now * 3) * 0.02;
-    g.save(); g.translate(W / 2, by + 35); g.scale(pulse, pulse); g.translate(-W / 2, -(by + 35));
-    Art.button3d(g, 80, by, 230, 70, 'JUGAR', '#9bff5a', '#2cb33c', '#13631f', 34, pr);
+    g.save(); g.translate(W / 2, by + 38); g.scale(pulse, pulse); g.translate(-W / 2, -(by + 38));
+    Art.button3d(g, 70, by, 250, 76, 'JUGAR', '#ffe58a', '#f08a1a', '#7a3a00', 36, pr);
     g.restore();
-    Art.text(g, 'Combina · Cocina · Encanta', W / 2, H - 46, 15, 'rgba(255,230,255,.85)', { font: 'body', weight: 800 });
-    const ps = btn('settings', 14, 18, 48, 48, () => { Snd.init(); Snd.play('click'); modal = { type: 'settings' }; });
-    Art.roundBtn(g, 38, 42, 21, (q, cx, cy2, r) => Art.gear(q, cx, cy2, r * 0.62), null, ps);
+    // menú inferior
+    const gd = giftDay();
+    const items = [
+      ['shop', 'Tienda', (q, x, y, r) => Art.coin(q, x, y, r * 0.55), () => { modal = { type: 'shop', from: 'title' }; }],
+      ['gift', 'Regalo', (q, x, y, r) => Art.gift(q, x, y, r * 0.6), () => { modal = gd ? { type: 'gift', day: gd, claimed: false } : { type: 'gift', day: Math.max(1, save.giftStreak || 1), claimed: true }; if (gd) Snd.play('gift'); }, gd > 0],
+      ['account-open', 'Cuenta', (q, x, y, r) => cloudIcon(x, y + 2, r * 0.62, cloudColor()), () => { modal = { type: 'account' }; }],
+      ['settings', 'Ajustes', (q, x, y, r) => Art.gear(q, x, y, r * 0.62), () => { modal = { type: 'settings' }; }],
+    ];
+    glassBox(18, H - 96, W - 36, 82, 26, 0.42);
+    items.forEach(([id, lb, ic, act, badge], i) => {
+      const x = 18 + (W - 36) * (i + 0.5) / 4, y = H - 64;
+      const p = btn(id, x - 36, y - 30, 72, 76, () => { Snd.init(); Snd.play('click'); act(); });
+      Art.roundBtn(g, x, y, 24, ic, null, p);
+      if (badge) {
+        const s = 1 + Math.max(0, Math.sin(now * 4)) * 0.12;
+        g.beginPath(); g.arc(x + 18, y - 18, 9 * s, 0, TAU); g.fillStyle = '#ff3b6b'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+        Art.text(g, '!', x + 18, y - 13.5, 13, '#fff', { font: 'body' });
+      }
+      Art.text(g, lb, x, H - 24, 12.5, 'rgba(255,255,255,.92)', { font: 'body', weight: 900 });
+    });
   }
 
   /* ================== MAPA ================== */
@@ -1075,7 +1200,7 @@
     row(y + 80, 'Sonido', save.sound, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(false); }, (q, x, yy, r, on) => Art.speaker(q, x, yy, r, on));
     row(y + 148, 'Música', save.music, () => { Snd.init(); save.music = !save.music; Snd.setMusic(save.music); persist(false); }, (q, x, yy, r, on) => Art.note(q, x, yy, r, on));
     {
-      const yy = y + 216, pa = btn('account', 64, yy, W - 128, 56, () => { Snd.play('click'); modal = { type: 'account' }; });
+      const yy = y + 216, pa = btn('account', 64, yy, W - 128, 56, () => { Snd.play('click'); modal = { type: 'account', back: 'settings' }; });
       Art.rr(g, 64, yy + (pa ? 1 : 0), W - 128, 56, 16); g.fillStyle = Art.LG(g, 0, yy, 0, yy + 56, [[0, '#7a52e0'], [1, '#4a2aa8']]); g.fill();
       g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.25)'; g.stroke();
       cloudIcon(96, yy + 28 + (pa ? 1 : 0), 15, cloudColor());
@@ -1145,7 +1270,7 @@
     const h = 540, y = (H - h) / 2;
     Art.panel(g, 24, y, W - 48, h, 24);
     Art.text(g, 'Cuenta', W / 2, y + 50, 32, '#fff', { stroke: '#2a0f4a', sw: 6 });
-    closeBtn(W - 40, y + 8, () => { modal = { type: 'settings' }; });
+    closeBtn(W - 40, y + 8, () => { modal = m.back ? { type: m.back } : null; });
     // resumen
     Art.text(g, `Nivel ${save.unlocked}  ·  ${totalStars()} estrellas  ·  ${save.coins} monedas`, W / 2, y + 82, 14, '#ffe28a', { font: 'body', weight: 900, maxW: W - 90 });
     // nube
