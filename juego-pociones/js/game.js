@@ -10,7 +10,7 @@
 
   /* ---------- progreso guardado ---------- */
   const SAVE_KEY = 'pociones-revueltas-v1';
-  const DEFAULT_SAVE = { v: 1, unlocked: 1, stars: {}, best: {}, coins: 150, boosters: { spoon: 3, fire: 2, broom: 2 }, sound: true, music: true };
+  const DEFAULT_SAVE = { v: 1, unlocked: 1, stars: {}, best: {}, coins: 150, boosters: { spoon: 3, fire: 2, broom: 2 }, sound: true, music: true, ep: 0, t: 0 };
   let save = load();
   function load() {
     try {
@@ -34,10 +34,18 @@
     d.stars = stars; d.best = best;
     for (const k of Object.keys(DEFAULT_SAVE.boosters)) d.boosters[k] = int(d.boosters[k], 0, 999, DEFAULT_SAVE.boosters[k]);
     d.sound = d.sound !== false; d.music = d.music !== false;
+    d.ep = int(d.ep, 0, 1e15, 0); d.t = int(d.t, 0, 1e15, 0);
     if (d.giftDay != null) { d.giftDay = int(d.giftDay, 0, 1e7, undefined); d.giftStreak = int(d.giftStreak, 0, 7, 0); }
     return d;
   }
-  function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignorar */ } }
+  function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignorar */ } }
+  /* Guarda el progreso en el aparato y lo sube a la nube si hay cuenta. touch=false: solo ajustes del aparato. */
+  function persist(touch = true) {
+    if (touch) save.t = Date.now();
+    store();
+    if (touch && PR.Cuenta) PR.Cuenta.changed();
+  }
+  const fullSave = (d) => clean(Object.assign({}, DEFAULT_SAVE, d, { boosters: Object.assign({}, DEFAULT_SAVE.boosters, (d && d.boosters) || {}) }));
   const totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0);
   Snd.sfxOn = save.sound; Snd.musicOn = save.music;
 
@@ -921,6 +929,7 @@
     else if (m.type === 'shop') modalShop(m);
     else if (m.type === 'settings') modalSettings(m);
     else if (m.type === 'gift') modalGift(m);
+    else if (m.type === 'account') modalAccount(m);
     g.restore();
   }
   function modalStart(m) {
@@ -961,9 +970,9 @@
     soundToggles(y + h - 60);
   }
   function soundToggles(y) {
-    const p1 = btn('sfx', W / 2 - 80, y - 24, 48, 48, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(); Snd.play('click'); });
+    const p1 = btn('sfx', W / 2 - 80, y - 24, 48, 48, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(false); Snd.play('click'); });
     Art.roundBtn(g, W / 2 - 56, y, 22, (q, cx, cy, r) => Art.speaker(q, cx, cy, r * 0.8, save.sound), null, p1, !save.sound);
-    const p2 = btn('music', W / 2 + 32, y - 24, 48, 48, () => { Snd.init(); save.music = !save.music; Snd.setMusic(save.music); persist(); Snd.play('click'); });
+    const p2 = btn('music', W / 2 + 32, y - 24, 48, 48, () => { Snd.init(); save.music = !save.music; Snd.setMusic(save.music); persist(false); Snd.play('click'); });
     Art.roundBtn(g, W / 2 + 56, y, 22, (q, cx, cy, r) => Art.note(q, cx, cy, r * 0.8, save.music), null, p2, !save.music);
   }
   function modalWin(m) {
@@ -1041,13 +1050,13 @@
     Art.text(g, 'Gana monedas superando niveles y consiguiendo estrellas.', W / 2, y + h - 24, 12.5, '#bfaee0', { font: 'body', weight: 700, maxW: W - 90 });
   }
   function modalSettings(m) {
-    const h = m.confirm ? 300 : 340, y = (H - h) / 2;
+    const h = m.confirm ? 300 : 410, y = (H - h) / 2;
     Art.panel(g, 40, y, W - 80, h, 24);
     if (m.confirm) {
       Art.text(g, '¿Borrar el progreso?', W / 2, y + 54, 25, '#fff', { stroke: '#2a0f4a', sw: 5, maxW: W - 120 });
       Art.wrap(g, 'Se perderán tus estrellas, monedas y niveles desbloqueados.', 250, 15).forEach((ln, i) => Art.text(g, ln, W / 2, y + 92 + i * 21, 15, '#d9c8f5', { font: 'body', weight: 700 }));
       bigBtn('yes', W / 2 - 110, y + 150, 220, 52, 'Sí, borrar', PINK, () => {
-        save = JSON.parse(JSON.stringify(DEFAULT_SAVE)); save.sound = Snd.sfxOn; save.music = Snd.musicOn; persist(); mapDecor = null;
+        save = JSON.parse(JSON.stringify(DEFAULT_SAVE)); save.sound = Snd.sfxOn; save.music = Snd.musicOn; save.ep = Date.now(); persist(); mapDecor = null;
         modal = null; if (screen === 'map') focusMap();
       }, 20);
       bigBtn('no', W / 2 - 110, y + 216, 220, 52, 'Cancelar', PURPLE, () => { m.confirm = false; }, 20);
@@ -1063,11 +1072,116 @@
       Art.rr(g, W - 140, yy + 14, 62, 30, 15); g.fillStyle = on ? '#2ecc71' : 'rgba(255,255,255,.2)'; g.fill();
       g.beginPath(); g.arc(on ? W - 93 : W - 125, yy + 29 + (pr ? 1 : 0), 12, 0, TAU); g.fillStyle = '#fff'; g.fill();
     };
-    row(y + 80, 'Sonido', save.sound, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(); }, (q, x, yy, r, on) => Art.speaker(q, x, yy, r, on));
-    row(y + 148, 'Música', save.music, () => { Snd.init(); save.music = !save.music; Snd.setMusic(save.music); persist(); }, (q, x, yy, r, on) => Art.note(q, x, yy, r, on));
-    const pr = btn('reset', W / 2 - 90, y + 232, 180, 40, () => { Snd.play('click'); m.confirm = true; });
-    Art.text(g, 'Borrar progreso', W / 2, y + 258 + (pr ? 1 : 0), 15, '#ff9fb0', { font: 'body', weight: 800 });
+    row(y + 80, 'Sonido', save.sound, () => { save.sound = !save.sound; Snd.setSfx(save.sound); persist(false); }, (q, x, yy, r, on) => Art.speaker(q, x, yy, r, on));
+    row(y + 148, 'Música', save.music, () => { Snd.init(); save.music = !save.music; Snd.setMusic(save.music); persist(false); }, (q, x, yy, r, on) => Art.note(q, x, yy, r, on));
+    {
+      const yy = y + 216, pa = btn('account', 64, yy, W - 128, 56, () => { Snd.play('click'); modal = { type: 'account' }; });
+      Art.rr(g, 64, yy + (pa ? 1 : 0), W - 128, 56, 16); g.fillStyle = Art.LG(g, 0, yy, 0, yy + 56, [[0, '#7a52e0'], [1, '#4a2aa8']]); g.fill();
+      g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.25)'; g.stroke();
+      cloudIcon(96, yy + 28 + (pa ? 1 : 0), 15, cloudColor());
+      Art.text(g, 'Cuenta y progreso', 122, yy + 34 + (pa ? 1 : 0), 18, '#fff', { al: 'left', font: 'body' });
+      Art.text(g, '›', W - 88, yy + 37 + (pa ? 1 : 0), 28, '#fff', { font: 'body' });
+    }
+    const pr = btn('reset', W / 2 - 90, y + 296, 180, 40, () => { Snd.play('click'); m.confirm = true; });
+    Art.text(g, 'Borrar progreso', W / 2, y + 322 + (pr ? 1 : 0), 15, '#ff9fb0', { font: 'body', weight: 800 });
     Art.text(g, 'Pociones Revueltas · versión 1.0', W / 2, y + h - 22, 12, '#8f7fb0', { font: 'body', weight: 700 });
+  }
+
+  /* ---------- cuenta y progreso ---------- */
+  function cloudColor() {
+    const st = PR.Cuenta ? PR.Cuenta.cloud.state : 'off';
+    return st === 'ok' || st === 'saving' ? '#7dff9a' : st === 'connecting' ? '#ffe28a' : st === 'offline' || st === 'readonly' ? '#ffb27a' : '#c9b8ff';
+  }
+  function cloudIcon(x, y, r, dot) {
+    g.save();
+    g.beginPath();
+    g.arc(x - r * 0.45, y + r * 0.12, r * 0.48, Math.PI * 0.5, Math.PI * 1.5);
+    g.arc(x - r * 0.05, y - r * 0.28, r * 0.6, Math.PI * 1.05, Math.PI * 1.85);
+    g.arc(x + r * 0.5, y + r * 0.05, r * 0.55, Math.PI * 1.4, Math.PI * 0.5);
+    g.closePath();
+    g.fillStyle = '#fff'; g.fill();
+    if (dot) { g.beginPath(); g.arc(x + r * 0.62, y + r * 0.55, r * 0.32, 0, TAU); g.fillStyle = dot; g.fill(); g.lineWidth = 2; g.strokeStyle = '#2a1545'; g.stroke(); }
+    g.restore();
+  }
+  function ago(ms) {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 10) return 'ahora mismo';
+    if (s < 60) return `hace ${s} s`;
+    const m = Math.round(s / 60);
+    return m < 60 ? `hace ${m} min` : `hace ${Math.round(m / 60)} h`;
+  }
+  function cloudText() {
+    const C = PR.Cuenta && PR.Cuenta.cloud;
+    const st = C ? C.state : 'off';
+    if (st === 'ok') return [C.name ? `Conectado como ${C.name}` : 'Conectado con tu cuenta', `Se guarda solo · última copia ${ago(C.lastSync)}`];
+    if (st === 'saving') return [C.name ? `Conectado como ${C.name}` : 'Conectado con tu cuenta', 'Guardando…'];
+    if (st === 'connecting') return ['Conectando con tu cuenta…', 'Un momento, por favor.'];
+    if (st === 'offline') return ['Sin conexión ahora mismo', 'Se guardará en cuanto vuelva la conexión.'];
+    if (st === 'readonly') return ['Solo lectura', 'Tu acceso a esta página no permite guardar.'];
+    return ['No disponible en este dispositivo', 'Usa el código de transferencia de abajo.'];
+  }
+  function applyImport(d) {
+    const keep = { sound: save.sound, music: save.music };
+    save = fullSave(Object.assign({}, d, keep, { ep: Date.now() }));
+    persist(); mapDecor = null;
+    if (PR.Cuenta) PR.Cuenta.syncNow();
+    toast('Progreso recuperado');
+    modal = null; if (screen === 'map') focusMap();
+  }
+  function modalAccount(m) {
+    const card = (yy, hh) => { Art.rr(g, 44, yy, W - 88, hh, 18); g.fillStyle = 'rgba(0,0,0,.26)'; g.fill(); };
+    if (m.importing) {
+      const d = m.importing, st = Object.values(d.stars).reduce((a, b) => a + b, 0);
+      const h = 330, y = (H - h) / 2;
+      Art.panel(g, 32, y, W - 64, h, 24);
+      Art.text(g, '¿Usar este progreso?', W / 2, y + 52, 24, '#fff', { stroke: '#2a0f4a', sw: 5, maxW: W - 110 });
+      card(y + 78, 74);
+      Art.text(g, `Nivel ${Math.min(d.unlocked, LEVELS.length)}  ·  ${st} estrellas  ·  ${d.coins} monedas`, W / 2, y + 112, 15, '#ffe28a', { font: 'body', weight: 900, maxW: W - 110 });
+      Art.text(g, 'Sustituirá el progreso de este dispositivo.', W / 2, y + 136, 13, '#d9c8f5', { font: 'body', weight: 700, maxW: W - 110 });
+      bigBtn('imp-yes', W / 2 - 110, y + 176, 220, 52, 'Sí, recuperar', GREEN, () => applyImport(d), 20);
+      bigBtn('imp-no', W / 2 - 110, y + 244, 220, 52, 'Cancelar', PURPLE, () => { m.importing = null; }, 20);
+      return;
+    }
+    const h = 540, y = (H - h) / 2;
+    Art.panel(g, 24, y, W - 48, h, 24);
+    Art.text(g, 'Cuenta', W / 2, y + 50, 32, '#fff', { stroke: '#2a0f4a', sw: 6 });
+    closeBtn(W - 40, y + 8, () => { modal = { type: 'settings' }; });
+    // resumen
+    Art.text(g, `Nivel ${save.unlocked}  ·  ${totalStars()} estrellas  ·  ${save.coins} monedas`, W / 2, y + 82, 14, '#ffe28a', { font: 'body', weight: 900, maxW: W - 90 });
+    // nube
+    let yy = y + 102;
+    card(yy, 150);
+    cloudIcon(80, yy + 36, 20, cloudColor());
+    Art.text(g, 'Guardado en la nube', 110, yy + 32, 18, '#fff', { al: 'left', font: 'body', maxW: W - 170 });
+    Art.text(g, 'Con tu cuenta de Claude', 110, yy + 52, 12.5, '#bfaee0', { al: 'left', font: 'body', weight: 700, maxW: W - 170 });
+    const [l1, l2] = cloudText();
+    Art.text(g, l1, W / 2, yy + 92, 15, '#fff', { font: 'body', weight: 800, maxW: W - 110 });
+    Art.text(g, l2, W / 2, yy + 116, 13, '#d9c8f5', { font: 'body', weight: 700, maxW: W - 110 });
+    if (cloudColor() !== '#c9b8ff') Art.text(g, 'Abre el juego con la misma cuenta en el teléfono nuevo.', W / 2, yy + 138, 11.5, '#9f8cc8', { font: 'body', weight: 700, maxW: W - 110 });
+    // código
+    yy = y + 268;
+    card(yy, 196);
+    Art.text(g, 'Código de transferencia', W / 2, yy + 32, 18, '#fff', { font: 'body', maxW: W - 110 });
+    Art.wrap(g, 'Sirve en cualquier teléfono, sin cuenta. Guárdalo y pégalo en el nuevo.', W - 120, 13).forEach((ln, i) => Art.text(g, ln, W / 2, yy + 56 + i * 18, 13, '#d9c8f5', { font: 'body', weight: 700 }));
+    bigBtn('code-show', 60, yy + 98, W - 120, 46, 'Ver mi código', GOLD, () => { if (PR.Cuenta) PR.Cuenta.showCode(PR.Cuenta.encode(save)); }, 19);
+    const pi = btn('code-in', 60, yy + 152, W - 120, 36, () => { Snd.play('click'); if (PR.Cuenta) PR.Cuenta.askCode((d) => { if (modal === m) m.importing = d; }); });
+    Art.text(g, 'Tengo un código', W / 2, yy + 176 + (pi ? 1 : 0), 15.5, '#a8f0ff', { font: 'body', weight: 900 });
+    Art.text(g, 'Tu progreso también se guarda en este dispositivo.', W / 2, y + h - 24, 11.5, '#8f7fb0', { font: 'body', weight: 700, maxW: W - 80 });
+  }
+  let toastMsg = null;
+  function toast(text) { toastMsg = { text, t0: now }; }
+  function drawToast() {
+    if (!toastMsg) return;
+    const k = (now - toastMsg.t0) / 2.6;
+    if (k >= 1) { toastMsg = null; return; }
+    const a = Math.min(1, k * 8, (1 - k) * 6);
+    g.save(); g.globalAlpha = a;
+    g.font = "800 15px Nunito, sans-serif";
+    const w = Math.min(W - 40, g.measureText(toastMsg.text).width + 64), x = W / 2 - w / 2, y = H - 110 + (1 - Math.min(1, k * 8)) * 16;
+    Art.rr(g, x, y, w, 42, 21); g.fillStyle = 'rgba(20,8,44,.92)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(125,255,154,.6)'; g.stroke();
+    cloudIcon(x + 24, y + 21, 10, '#7dff9a');
+    Art.text(g, toastMsg.text, x + w / 2 + 12, y + 26, 15, '#fff', { font: 'body', weight: 800, maxW: w - 56 });
+    g.restore();
   }
 
   /* ================== BUCLE ================== */
@@ -1121,6 +1235,7 @@
     else drawGame(dt);
     drawParticles(dt);
     drawModal();
+    drawToast();
     if (fade.target !== fade.a) fade.a = fade.target > fade.a ? Math.min(1, fade.a + dt * 5) : Math.max(0, fade.a - dt * 4);
     // Fuera del «if» anterior: si el cambio de pantalla se pide con el fundido ya a 1, también se ejecuta.
     if (fade.a === 1 && fade.target === 1 && fade.then) { const f = fade.then; fade.then = null; f(); btns = []; pressed = null; }
@@ -1180,7 +1295,7 @@
   cv.addEventListener('pointercancel', () => { pressed = null; map.drag = null; if (game) game.drag = null; });
   cv.addEventListener('wheel', (e) => { if (screen === 'map' && !modal) { map.scroll = clamp(map.scroll - e.deltaY, 0, map.max); map.vel = 0; e.preventDefault(); } }, { passive: false });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modal && ['pause', 'shop', 'settings', 'start'].includes(modal.type)) { modal = null; }
+    if (e.key === 'Escape' && modal && ['pause', 'shop', 'settings', 'start', 'account'].includes(modal.type) && !(PR.Cuenta && PR.Cuenta.open)) { modal = null; }
     else if (e.key === 'Escape' && screen === 'game' && game && !game.busy && !game.ended) { if (game.booster) game.booster = null; else modal = { type: 'pause' }; }
   });
   document.addEventListener('visibilitychange', () => {
@@ -1197,10 +1312,21 @@
     cellCenter: (r, c) => { const k = cv.getBoundingClientRect(); return [k.left + (cellX(c) * k.width) / W, k.top + (cellY(r) * k.height) / H]; },
     toPage: (x, y) => { const k = cv.getBoundingClientRect(); return [k.left + (x * k.width) / W, k.top + (y * k.height) / H]; },
     focusLevel: (id) => { const [, y] = nodePos(id - 1); map.scroll = clamp(mapContentH() - H - (y - H * 0.5), 0, map.max); map.vel = 0; },
+    touch: () => persist(),
     buttons: () => btns.map((b) => ({ id: b.id, x: b.x + b.w / 2, y: b.y + b.h / 2, layer: b.layer })),
   };
 
   resize();
+  if (PR.Cuenta) PR.Cuenta.start({
+    get: () => save,
+    clean: fullSave,
+    set: (s) => {
+      save = fullSave(Object.assign({}, s, { sound: save.sound, music: save.music }));
+      store(); mapDecor = null;
+      if (screen === 'map' && !modal) focusMap();
+      toast('Progreso sincronizado');
+    },
+  });
   const ready = document.fonts && document.fonts.load ? Promise.race([
     Promise.all([document.fonts.load("40px 'Lilita One'"), document.fonts.load("900 20px Nunito"), document.fonts.load("700 20px Nunito")]),
     new Promise((r) => setTimeout(r, 2500)),

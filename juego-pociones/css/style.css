@@ -19,3 +19,25 @@ body.ready .loader { opacity: 0; pointer-events: none; }
 @keyframes b { 0%, 80%, 100% { transform: scale(.5); opacity: .5; } 40% { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .loader span { animation: none; } canvas { transition: none; } }
 .nojs { position: fixed; inset: 0; display: grid; place-items: center; font-size: 18px; padding: 24px; text-align: center; }
+/* Ventana para copiar o pegar el código de progreso */
+.codebox { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px; background: rgba(8,2,20,.55); animation: cbIn .18s ease-out; touch-action: auto; }
+.codebox-card { width: min(340px, 100%); padding: 22px 20px 18px; border-radius: 22px; text-align: center;
+  background: linear-gradient(#4a2b6e, #2a1545); border: 3px solid #ffd678; box-shadow: 0 20px 60px rgba(0,0,0,.55), inset 0 2px 0 rgba(255,255,255,.15); }
+.codebox h2 { font: 400 24px 'Lilita One', system-ui, sans-serif; letter-spacing: .3px; text-shadow: 0 2px 0 #2a0f4a; margin-bottom: 8px; }
+.codebox p { font: 700 14px/1.4 Nunito, system-ui, sans-serif; color: #d9c8f5; margin-bottom: 14px; }
+.codebox textarea { width: 100%; resize: none; padding: 12px; border-radius: 14px; border: 2px solid rgba(255,255,255,.18); outline: none;
+  background: rgba(0,0,0,.32); color: #ffe28a; font: 800 14px/1.35 ui-monospace, Menlo, Consolas, monospace; word-break: break-all;
+  user-select: text; -webkit-user-select: text; }
+.codebox textarea:focus { border-color: #a8f0ff; }
+.codebox textarea::placeholder { color: rgba(255,255,255,.35); }
+.codebox .codebox-msg { min-height: 20px; margin: 8px 0 6px; color: #7dff9a; font-size: 13px; }
+.codebox .codebox-msg.bad { color: #ff9fb0; }
+.codebox-row { display: flex; gap: 10px; }
+.codebox button { flex: 1; height: 48px; border: 0; border-radius: 14px; cursor: pointer; color: #fff;
+  font: 400 19px 'Lilita One', system-ui, sans-serif; letter-spacing: .3px; text-shadow: 0 2px 0 rgba(0,0,0,.35);
+  background: linear-gradient(#a98bff, #5a32c8); box-shadow: 0 4px 0 #2a1470; }
+.codebox button.ok { background: linear-gradient(#9bff5a, #2cb33c); box-shadow: 0 4px 0 #13631f; }
+.codebox button:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.4); }
+.codebox button:focus-visible { outline: 3px solid #a8f0ff; outline-offset: 2px; }
+@keyframes cbIn { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .codebox { animation: none; } }

@@ -27,6 +27,15 @@ Juego de combinar tres fichas iguales ambientado en el taller de una bruja. Se j
 
 Todos los objetos del juego (las seis fichas, las fichas rayadas, el frasco explosivo, el orbe, el gato, las piedras y el caldero) son **modelos 3D**. `js/modelos.js` los describe con funciones de distancia y los dibuja con trazado de rayos en WebGL: luz principal con sombras suaves, oclusión ambiental, brillos, reflejos del entorno, metal para la moneda y cristal con refracción para el frasco y el orbe. Cada modelo se dibuja una sola vez al empezar y se reutiliza como imagen, así que el juego va igual de fluido. Si el navegador no tiene WebGL, se usan los dibujos vectoriales de `js/art.js`.
 
+## Cuenta y progreso
+
+En **Ajustes › Cuenta y progreso** hay dos formas de no perder nada al cambiar de teléfono:
+
+- **Guardado en la nube.** Cuando el juego se abre como página de Claude con una cuenta iniciada, el progreso se guarda solo en un espacio privado de esa cuenta (`data/users/<id>/progreso`), que nadie más puede leer. En otro teléfono con la misma cuenta, el progreso aparece al abrir el juego. Hasta que la nube responde no se escribe nada, así que un teléfono nuevo sin jugar nunca borra lo guardado. Si los dos teléfonos tienen progreso, se conserva lo mejor de cada uno: niveles, estrellas y récords. Monedas y ayudas vienen del que se usó por última vez, y borrar o recuperar el progreso manda sobre todo lo anterior.
+- **Código de transferencia.** Funciona en cualquier sitio y sin cuenta. «Ver mi código» muestra un texto (`PR1-…`) con todo el progreso, y «Tengo un código» lo recupera en el otro teléfono. El código lleva una suma de control, así que un código incompleto o mal copiado se rechaza.
+
+Fuera de Claude (por ejemplo, en un hosting propio) la nube no está disponible y el juego lo indica. Para tener cuentas propias con usuario y contraseña haría falta un servidor como Firebase o Supabase.
+
 ## Abrirlo
 
 Es una página estática: basta con servir esta carpeta con cualquier servidor web y abrir `index.html`.
@@ -43,6 +52,7 @@ Después se abre `http://localhost:8080` en el navegador.
 |---|---|
 | `js/engine.js` | Motor del tablero: combinaciones, fichas especiales, gravedad, obstáculos, mezclas y la secuencia de cada jugada. No dibuja nada. |
 | `js/modelos.js` | Modelos 3D de los objetos (WebGL, trazado de rayos). |
+| `js/cuenta.js` | Cuenta: guardado en la nube y código de transferencia. |
 | `js/levels.js` | Los 40 niveles y los dos mundos: plano, colores, movimientos, objetivos y puntos para las estrellas. |
 | `js/art.js` | Todas las ilustraciones, dibujadas con código en canvas (sin imágenes). |
 | `js/audio.js` | Efectos y música generados en el navegador (sin archivos de sonido). |
@@ -71,8 +81,11 @@ node juego-pociones/tests/e2e.cjs
 Abre el juego en Chromium con cuatro tamaños de pantalla (móvil, móvil pequeño, tableta y ordenador), lo recorre con toques simulados (portada, mapa, partida, potenciador, pausa, victoria, derrota, tienda y ajustes) y falla si aparece cualquier error en la consola. Las capturas se guardan en `tests/capturas/`. Necesita Playwright.
 
 ```bash
+node juego-pociones/tests/cuenta.cjs
 node juego-pociones/tests/aleatorio.cjs 1 600
 ```
+
+`cuenta.cjs` comprueba el código de transferencia (copiar, borrar, recuperar y rechazar un código dañado) y la nube con dos «teléfonos» simulados.
 
 Prueba de estrés: un jugador aleatorio toca botones y casillas sin parar, cambia el tamaño de la ventana y simula cambios de pestaña. Falla si aparece un error en la consola o si el juego se queda bloqueado. El primer número es la semilla (cada una hace una partida distinta) y el segundo, la cantidad de acciones.
 
