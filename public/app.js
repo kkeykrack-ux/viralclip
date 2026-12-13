@@ -1076,10 +1076,11 @@ function clipCard(c, p) {
       <div><label>Formato vertical</label><select name="layout" ${working ? 'disabled' : ''}>
         <option value="track" ${c.layout === 'track' ? 'selected' : ''}>Seguir a quien habla</option>
         <option value="fit" ${c.layout === 'fit' ? 'selected' : ''}>Plano completo</option>
-        <option value="crop" ${c.layout === 'crop' ? 'selected' : ''}>Recortar centro (muy cerca)</option>
+        <option value="crop" ${c.layout === 'crop' ? 'selected' : ''}>Recortar centro</option>
         <option value="blur" ${c.layout === 'blur' ? 'selected' : ''}>Fondo desenfocado</option></select></div>
       <label class="check" title="${subsDisabled ? 'No hay transcripción para este video' : ''}"><input type="checkbox" name="subs" ${c.subtitles && !subsDisabled ? 'checked' : ''} ${subsDisabled || working ? 'disabled' : ''}> Subtítulos automáticos</label>
     </div>
+    ${c.framingNote && c.layout === 'track' ? `<p class="small muted" style="margin:0">🎥 ${esc(c.framingNote)}</p>` : ''}
     ${subsDisabled ? '<p class="small muted" style="margin:0">Subtítulos no disponibles para este video (sin transcripción).</p>' : `<div class="opts">
       <div><label>Estilo de subtítulos</label><select name="cstyle" ${working ? 'disabled' : ''}>${Object.entries(state.config.captionStyles).map(([k, v]) => `<option value="${esc(k)}" ${c.captionStyle === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
       <div><label>Posición</label><select name="cpos" ${working ? 'disabled' : ''}><option value="bottom" ${c.captionPos === 'bottom' ? 'selected' : ''}>Abajo</option><option value="middle" ${c.captionPos === 'middle' ? 'selected' : ''}>Centro</option></select></div>
