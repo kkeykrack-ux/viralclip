@@ -23,7 +23,10 @@ async function run(viewport, label, deep) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: false });
   const page = await ctx.newPage();
   const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`); });
+  // El aviso «GPU stall due to ReadPixels» es un mensaje de rendimiento del WebGL por software del
+  // navegador de pruebas (sin tarjeta gráfica) al copiar los modelos 3D; no es un error del juego.
+  const benign = (t) => /GPU stall due to ReadPixels/.test(t);
+  page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !benign(m.text())) errors.push(`${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('requestfailed', (r) => errors.push('requestfailed: ' + r.url()));
   const port = server.address().port;

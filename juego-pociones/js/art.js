@@ -190,6 +190,7 @@
     g.restore();
   }
   function stone(g, x, y, s, hp) {
+    if (M3()) { blit(g, sprite('m-stone' + hp, s, (q, cx, cy, ss) => model(q, cx, cy, ss, 9, { v: hp }, false, 1)), x + s / 2, y + s / 2, s); return; }
     rr(g, x + s * 0.06, y + s * 0.06, s * 0.88, s * 0.88, s * 0.2);
     g.fillStyle = LG(g, x, y, x, y + s, hp > 1 ? [[0, '#b2a9c2'], [1, '#5f556e']] : [[0, '#9d93ad'], [1, '#4c4359']]); g.fill();
     g.lineWidth = s * 0.05; g.strokeStyle = '#2d2638'; g.stroke();
@@ -224,11 +225,55 @@
     if (alpha < 1) { g.save(); g.globalAlpha *= alpha; g.drawImage(c, cx - d / 2, cy - d / 2, d, d); g.restore(); }
     else g.drawImage(c, cx - d / 2, cy - d / 2, d, d);
   }
+  /* ---------- modelos 3D (modelos.js) ---------- */
+  const M3 = () => root.PR && root.PR.Modelos && root.PR.Modelos.available() ? root.PR.Modelos : null;
+  function model(g, cx, cy, s, id, opts, shadow = true, k = 1.1) {
+    const img = M3().get(id, opts);
+    if (shadow) {
+      g.fillStyle = RG(g, cx, cy + s * 0.43, 0, s * 0.34, [[0, 'rgba(0,0,0,.42)'], [1, 'rgba(0,0,0,0)']]);
+      g.save(); g.translate(cx, cy + s * 0.43); g.scale(1, 0.24); g.beginPath(); g.arc(0, 0, s * 0.34, 0, TAU); g.restore(); g.fill();
+    }
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    const d = s * 1.5 * k;
+    g.drawImage(img, cx - d / 2, cy - d / 2, d, d);
+  }
+  /* Marco brillante y flechas de las fichas rayadas (sobre el modelo 3D). */
+  function stripeArrows(g, cx, cy, s, dir) {
+    g.save(); g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = s * 0.035; g.shadowColor = '#fff'; g.shadowBlur = s * 0.18;
+    g.beginPath(); g.arc(cx, cy, s * 0.47, 0, TAU); g.stroke(); g.restore();
+    const a = s * 0.47;
+    g.fillStyle = '#fff';
+    const tri = (x1, y1, x2, y2, x3, y3) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.lineTo(x3, y3); g.fill(); };
+    if (dir === 'h') { tri(cx - a - s * 0.06, cy, cx - a + s * 0.05, cy - s * 0.07, cx - a + s * 0.05, cy + s * 0.07); tri(cx + a + s * 0.06, cy, cx + a - s * 0.05, cy - s * 0.07, cx + a - s * 0.05, cy + s * 0.07); }
+    else { tri(cx, cy - a - s * 0.06, cx - s * 0.07, cy - a + s * 0.05, cx + s * 0.07, cy - a + s * 0.05); tri(cx, cy + a + s * 0.06, cx - s * 0.07, cy + a - s * 0.05, cx + s * 0.07, cy + a - s * 0.05); }
+  }
+  function whiskers(g, cx, cy, s) {
+    g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = Math.max(0.6, s * 0.018); g.lineCap = 'round';
+    [-1, 1].forEach((d) => { g.beginPath(); g.moveTo(cx + d * s * 0.17, cy + s * 0.14); g.lineTo(cx + d * s * 0.44, cy + s * 0.08); g.moveTo(cx + d * s * 0.17, cy + s * 0.17); g.lineTo(cx + d * s * 0.44, cy + s * 0.2); g.stroke(); });
+  }
+  function drawPiece3d(g, p, cx, cy, size, scale, alpha) {
+    let c;
+    if (p.cat) c = sprite(p.blink ? 'm-catb' : 'm-cat', size, (q, x, y, s) => { model(q, x, y, s, 8, { v: p.blink ? 1 : 0 }); whiskers(q, x, y, s); });
+    else if (p.sp === 'o') c = sprite('m-orb', size, (q, x, y, s) => {
+      q.fillStyle = RG(q, x, y, 2, s * 0.62, [[0, 'rgba(255,240,255,.55)'], [0.6, 'rgba(160,120,255,.25)'], [1, 'rgba(120,80,255,0)']]);
+      q.beginPath(); q.arc(x, y, s * 0.62, 0, TAU); q.fill();
+      model(q, x, y, s, 7, null);
+    });
+    else if (p.sp === 'b') c = sprite('m-flask' + p.t, size, (q, x, y, s) => {
+      q.fillStyle = RG(q, x, y, s * 0.05, s * 0.6, [[0, 'rgba(255,230,140,.55)'], [1, 'rgba(255,170,40,0)']]);
+      q.beginPath(); q.arc(x, y, s * 0.6, 0, TAU); q.fill();
+      model(q, x, y, s, 6, { color: COLORS[p.t] });
+    });
+    else if (p.sp === 'h' || p.sp === 'v') c = sprite('m-st' + p.sp + p.t, size, (q, x, y, s) => { model(q, x, y, s, p.t, { stripe: p.sp === 'h' ? 1 : 2 }); stripeArrows(q, x, y, s, p.sp); });
+    else c = sprite('m-p' + p.t, size, (q, x, y, s) => model(q, x, y, s, p.t, null));
+    blit(g, c, cx, cy, size, scale, alpha);
+  }
   /* Ficha completa (tipo + especial) */
   function drawPiece(g, p, cx, cy, size, scale = 1, alpha = 1) {
     if (!p) return;
+    if (M3()) { drawPiece3d(g, p, cx, cy, size, scale, alpha); return; }
     let c;
-    if (p.cat) c = sprite('cat', size, (q, x, y, s) => cat(q, x, y, s));
+    if (p.cat) c = sprite(p.blink ? 'catb' : 'cat', size, (q, x, y, s) => cat(q, x, y, s, p.blink));
     else if (p.sp === 'o') c = sprite('orb', size, (q, x, y, s) => orb(q, x, y, s));
     else if (p.sp === 'b') c = sprite('flask' + p.t, size, (q, x, y, s) => flask(q, x, y, s, p.t));
     else if (p.sp === 'h' || p.sp === 'v') c = sprite('st' + p.sp + p.t, size, (q, x, y, s) => { PIECES[p.t](q, x, y, s); stripes(q, x, y, s, p.sp); });
@@ -378,6 +423,7 @@
     g.beginPath(); g.moveTo(cx - r * 0.45, cy); g.lineTo(cx - r * 0.1, cy + r * 0.35); g.lineTo(cx + r * 0.5, cy - r * 0.35); g.stroke();
   }
   function cauldron(g, cx, cy, k, liquid = '#6dff5a', t = 0) {
+    if (M3()) { cauldron3d(g, cx, cy, k, liquid, t); return; }
     g.save(); g.translate(cx, cy); g.scale(k, k);
     g.fillStyle = RG(g, 0, 30, 10, 140, [[0, 'rgba(255,140,40,.4)'], [1, 'rgba(255,140,40,0)']]); g.beginPath(); g.arc(0, 30, 140, 0, TAU); g.fill();
     [-34, 0, 34].forEach((f, i) => {
@@ -398,6 +444,30 @@
     });
     for (let i = 0; i < 9; i++) {
       const ph = (t * 0.25 + i / 9) % 1, by = -40 - ph * 170, bx = Math.sin(ph * 6 + i) * 18 - 10 + i * 3;
+      g.beginPath(); g.arc(bx, by, 4 + ph * 12, 0, TAU); g.fillStyle = `rgba(170,255,150,${0.5 * (1 - ph)})`; g.fill();
+    }
+    g.restore();
+  }
+  /* Caldero 3D: fuego y burbujas animados en 2D alrededor del modelo. */
+  function cauldron3d(g, cx, cy, k, liquid, t) {
+    g.save(); g.translate(cx, cy); g.scale(k, k);
+    g.fillStyle = RG(g, 0, 30, 10, 140, [[0, 'rgba(255,140,40,.4)'], [1, 'rgba(255,140,40,0)']]); g.beginPath(); g.arc(0, 30, 140, 0, TAU); g.fill();
+    [-34, 0, 34].forEach((f, i) => {
+      const fl = Math.sin(t * 9 + i * 2) * 6;
+      g.fillStyle = LG(g, 0, 118, 0, 70, [[0, '#ff4d00'], [0.6, '#ffb300'], [1, '#fff3a0']]);
+      g.beginPath(); g.moveTo(f - 20, 118); g.quadraticCurveTo(f - 15, 92, f, 66 - (i % 2) * 10 + fl); g.quadraticCurveTo(f + 15, 92, f + 20, 118); g.fill();
+    });
+    g.fillStyle = RG(g, 0, -26, 4, 110, [[0, liquid + '88'], [1, liquid + '00']]); g.beginPath(); g.arc(0, -26, 110, 0, TAU); g.fill();
+    const big = k * (g.getTransform().a || 1) > 0.9;
+    const img = M3().get(10, { color: liquid, res: big ? 768 : 320 });
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    const S = 180;
+    g.drawImage(img, -S * 0.75, -4 - S * 0.75, S * 1.5, S * 1.5);
+    [[-40, -28, 7], [-12, -22, 5], [20, -30, 9], [45, -24, 4]].forEach(([a, b, r], i) => {
+      const ph = (t * 1.3 + i * 0.37) % 1; g.beginPath(); g.arc(a, b, r * (0.4 + ph * 0.8), 0, TAU); g.fillStyle = `rgba(230,255,210,${0.9 - ph * 0.6})`; g.fill();
+    });
+    for (let i = 0; i < 9; i++) {
+      const ph = (t * 0.25 + i / 9) % 1, by = -44 - ph * 170, bx = Math.sin(ph * 6 + i) * 18 - 10 + i * 3;
       g.beginPath(); g.arc(bx, by, 4 + ph * 12, 0, TAU); g.fillStyle = `rgba(170,255,150,${0.5 * (1 - ph)})`; g.fill();
     }
     g.restore();
@@ -430,7 +500,7 @@
 
   root.PR = root.PR || {};
   root.PR.Art = {
-    TAU, FONT_T, FONT_B, COLORS, NAMES, LG, RG, rr, gloss, sparkle, PIECES, flask, orb, cat, web, ice, stone, stripes,
+    TAU, FONT_T, FONT_B, COLORS, NAMES, LG, RG, rr, gloss, sparkle, PIECES, flask, orb, cat, web, ice, stone, stripes, is3d: () => !!M3(),
     setScale, sprite, blit, drawPiece, goldFrame, panel, text, wrap, button3d, roundBtn, heart, coin, star, lock, gear,
     pauseIcon, closeIcon, speaker, note, spoon, fire, broom, gift, home, retry, play, check, cauldron, tree, witch, castle,
   };

@@ -23,6 +23,10 @@ Juego de combinar tres fichas iguales ambientado en el taller de una bruja. Se j
 |---|---|
 | ![Mapa](capturas/2-mapa.png) | ![Partida](capturas/4-partida.png) |
 
+## Gráficos 3D
+
+Todos los objetos del juego (las seis fichas, las fichas rayadas, el frasco explosivo, el orbe, el gato, las piedras y el caldero) son **modelos 3D**. `js/modelos.js` los describe con funciones de distancia y los dibuja con trazado de rayos en WebGL: luz principal con sombras suaves, oclusión ambiental, brillos, reflejos del entorno, metal para la moneda y cristal con refracción para el frasco y el orbe. Cada modelo se dibuja una sola vez al empezar y se reutiliza como imagen, así que el juego va igual de fluido. Si el navegador no tiene WebGL, se usan los dibujos vectoriales de `js/art.js`.
+
 ## Abrirlo
 
 Es una página estática: basta con servir esta carpeta con cualquier servidor web y abrir `index.html`.
@@ -38,6 +42,7 @@ Después se abre `http://localhost:8080` en el navegador.
 | Archivo | Qué hace |
 |---|---|
 | `js/engine.js` | Motor del tablero: combinaciones, fichas especiales, gravedad, obstáculos, mezclas y la secuencia de cada jugada. No dibuja nada. |
+| `js/modelos.js` | Modelos 3D de los objetos (WebGL, trazado de rayos). |
 | `js/levels.js` | Los 40 niveles y los dos mundos: plano, colores, movimientos, objetivos y puntos para las estrellas. |
 | `js/art.js` | Todas las ilustraciones, dibujadas con código en canvas (sin imágenes). |
 | `js/audio.js` | Efectos y música generados en el navegador (sin archivos de sonido). |

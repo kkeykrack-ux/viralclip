@@ -426,12 +426,13 @@
       if (hintIds.has(p.id)) { s *= 1 + Math.sin(now * 8) * 0.07; }
       if (v.land) { s *= 1 + v.land * 0.6; }
       if (p.sp === 'b') { const pu = 0.5 + 0.5 * Math.sin(now * 5 + p.id); g.fillStyle = Art.RG(g, x, y, 2, cs * 0.6, [[0, `rgba(255,210,110,${0.25 + pu * 0.25})`], [1, 'rgba(255,150,40,0)']]); g.beginPath(); g.arc(x, y, cs * 0.6, 0, TAU); g.fill(); }
-      if (p.sp === 'o') { g.save(); g.translate(x, y); g.rotate(now * 1.5); g.translate(-x, -y); }
+      if (p.sp === 'o' && !Art.is3d()) { g.save(); g.translate(x, y); g.rotate(now * 1.5); g.translate(-x, -y); }
       if (p.cat) {
         const blink = (now + p.id * 0.7) % 3.4 < 0.12;
-        if (blink) { Art.cat(g, x, y, cs * 1.02, true); } else Art.drawPiece(g, p, x, y, cs * 1.02, s);
+        Art.drawPiece(g, blink ? { cat: true, blink: true } : p, x, y, cs * 1.02, s);
       } else Art.drawPiece(g, p, x, y, cs * 0.94, s);
-      if (p.sp === 'o') g.restore();
+      if (p.sp === 'o' && !Art.is3d()) g.restore();
+      if (p.sp === 'o' && Art.is3d()) for (let k = 0; k < 3; k++) { const an = now * 2 + k * 2.09 + p.id; Art.sparkle(g, x + Math.cos(an) * cs * 0.4, y + Math.sin(an) * cs * 0.4, cs * (0.06 + 0.03 * Math.sin(now * 6 + k))); }
       if (ce.web) Art.web(g, l.bx + c * cs, l.by + r * cs, cs);
     });
     for (const d of game.dying) {
@@ -463,8 +464,17 @@
       each((x, y) => { q.fillStyle = '#140728'; q.fillRect(x, y, cs, cs); });
       b.eachCell((ce, r, c) => {
         if (ce.hole) return;
-        Art.rr(q, l.bx + c * cs + 1.5, l.by + r * cs + 1.5, cs - 3, cs - 3, 8);
-        q.fillStyle = (r + c) % 2 ? 'rgba(120,80,190,.36)' : 'rgba(150,110,220,.46)'; q.fill();
+        // Casilla hundida: degradado, sombra interior arriba y borde iluminado abajo.
+        const x = l.bx + c * cs + 1.5, y = l.by + r * cs + 1.5, w = cs - 3, odd = (r + c) % 2;
+        Art.rr(q, x, y, w, w, 8);
+        q.fillStyle = Art.LG(q, 0, y, 0, y + w, odd ? [[0, 'rgba(80,50,140,.5)'], [1, 'rgba(140,100,210,.42)']] : [[0, 'rgba(100,70,170,.58)'], [1, 'rgba(170,130,240,.5)']]);
+        q.fill();
+        q.save(); Art.rr(q, x, y, w, w, 8); q.clip();
+        q.fillStyle = Art.LG(q, 0, y, 0, y + w * 0.3, [[0, 'rgba(10,0,25,.55)'], [1, 'rgba(10,0,25,0)']]); q.fillRect(x, y, w, w * 0.3);
+        q.fillStyle = Art.LG(q, x, 0, x + w * 0.18, 0, [[0, 'rgba(10,0,25,.3)'], [1, 'rgba(10,0,25,0)']]); q.fillRect(x, y, w * 0.18, w);
+        q.restore();
+        Art.rr(q, x + 0.5, y + 0.5, w - 1, w - 1, 7.5); q.strokeStyle = 'rgba(255,255,255,.08)'; q.lineWidth = 1; q.stroke();
+        q.beginPath(); q.moveTo(x + 6, y + w - 0.8); q.lineTo(x + w - 6, y + w - 0.8); q.strokeStyle = 'rgba(220,200,255,.28)'; q.lineWidth = 1.2; q.stroke();
       });
       c0._pad = pad; bgCache.set(key, c0);
     }
@@ -504,7 +514,7 @@
         g.fillStyle = `rgba(255,255,255,${0.7 * a})`; g.fillRect(l.bx, l.by, l.bw, l.bh);
       } else if (e.kind === 'cat') {
         const x = cellX(e.c) + k * 120, y = cellY(e.r) - Math.sin(k * Math.PI) * 60;
-        g.globalAlpha = a; Art.cat(g, x, y, cs * (1 - k * 0.3));
+        g.globalAlpha = a; Art.drawPiece(g, { cat: true }, x, y, cs * (1 - k * 0.3));
       } else if (e.kind === 'boost-spoon') {
         g.globalAlpha = a; g.translate(cellX(e.c), cellY(e.r)); g.rotate(-k * 1.2); Art.spoon(g, 0, -cs * 0.2, cs * 0.9);
       } else if (e.kind === 'boost-fire') {
@@ -1161,5 +1171,14 @@
     Art.setScale(-1); Art.setScale(scale); bgCache.clear();
     document.body.classList.add('ready');
     requestAnimationFrame((t) => { last = t; frame(t); });
+    // Prepara los modelos 3D en segundo plano, uno por fotograma, para que el juego no se trabe al verlos.
+    const M = PR.Modelos;
+    if (M && M.available()) {
+      const warm = [];
+      for (let t = 0; t < 6; t++) warm.push([t, null], [t, { stripe: 1 }], [t, { stripe: 2 }], [6, { color: Art.COLORS[t] }]);
+      warm.push([7, null], [8, null], [8, { v: 1 }], [9, { v: 2 }], [9, { v: 1 }]);
+      const step = () => { const w = warm.shift(); if (!w) return; M.get(w[0], w[1]); requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    }
   });
 })();
