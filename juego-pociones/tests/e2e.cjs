@@ -48,6 +48,15 @@ async function run(viewport, label, deep) {
   await shot('1-portada');
   await tapBtn('play'); await sleep(900);
   if ((await P('window.__pociones.screen')) !== 'map') throw new Error('no se abrió el mapa');
+  await sleep(500);
+  // Regalo diario: aparece en la primera visita del día.
+  if ((await P('window.__pociones.modal')) !== 'gift') throw new Error('no apareció el regalo diario');
+  await shot('2-regalo');
+  const c0 = await P('window.__pociones.save.coins');
+  await tapBtn('claim'); await sleep(500);
+  if ((await P('window.__pociones.save.coins')) !== c0 + 20) throw new Error('el regalo diario no dio monedas');
+  await tapBtn('claim'); await sleep(300);
+  if (await P('window.__pociones.modal')) throw new Error('el regalo diario no se cerró');
   await shot('2-mapa');
   await tapBtn('lvl1'); await sleep(500);
   await shot('3-inicio-nivel');
@@ -123,6 +132,32 @@ async function run(viewport, label, deep) {
     await tapBtn('pause'); await sleep(300); await tapBtn('tomap'); await sleep(1200);
   }
   if ((await P('window.__pociones.modal')) === 'start') { await tapBtn('close'); await sleep(300); }
+  if (deep && (await P('window.__pociones.screen')) === 'map') {
+    // Segundo mundo: nivel con hielo.
+    await P('(() => { window.__pociones.save.unlocked = 21; window.__pociones.focusLevel(21); })()'); await sleep(400);
+    await shot('15-mapa-mundo2');
+    await tapBtn('lvl21'); await sleep(500); await shot('16-inicio-hielo');
+    await tapBtn('start'); await sleep(1600);
+    const ice0 = await P('(() => { let n = 0; window.__pociones.game.board.eachCell((c) => { n += c.ice; }); return n; })()');
+    if (ice0 !== 16) throw new Error('el nivel 21 no tiene hielo: ' + ice0);
+    for (let i = 0; i < 8; i++) {
+      await idle();
+      if (await P('window.__pociones.modal')) break;
+      const mv = await P(`(() => { const b = window.__pociones.game.board; const all = b.allMoves(); const ic = all.filter(m => m.some(([r, c]) => b.cells[r][c].ice)); const l = ic.length ? ic : all; return l[Math.floor(Math.random() * l.length)]; })()`);
+      const [x1, y1] = await P(`window.__pociones.cellCenter(${mv[0][0]}, ${mv[0][1]})`);
+      const [x2, y2] = await P(`window.__pociones.cellCenter(${mv[1][0]}, ${mv[1][1]})`);
+      await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up();
+      await sleep(150);
+    }
+    await idle(30000);
+    await shot('17-partida-hielo');
+    const goal = await P('window.__pociones.game.tr.goals[0].done');
+    if (!(goal > 0)) throw new Error('no se derritió ningún hielo');
+    const m2 = await P('window.__pociones.modal');
+    if (m2 === 'win') { await sleep(2500); await tapBtn('next'); await sleep(1200); if ((await P('window.__pociones.modal')) === 'start') { await tapBtn('close'); await sleep(300); } }
+    else { if (!m2) { await tapBtn('pause'); await sleep(300); } await tapBtn('tomap'); await sleep(1200); }
+    if ((await P('window.__pociones.screen')) !== 'map') throw new Error('no se volvió al mapa desde el nivel 21');
+  }
   if ((await P('window.__pociones.screen')) === 'map') { await tapBtn('shop'); await sleep(400); await shot('11-tienda'); await tapBtn('close'); await sleep(300); await tapBtn('settings'); await sleep(400); await shot('12-ajustes'); }
   await browser.close();
   return errors;

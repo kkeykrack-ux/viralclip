@@ -22,6 +22,7 @@
    *  w  ficha atrapada en telaraña
    *  s  piedra (2 golpes) k  piedra agrietada (1 golpe)
    *  c  gato
+   *  i  hielo (1 capa)    I  hielo grueso (2 capas): queda bajo la ficha y se rompe al combinarla
    */
   class Board {
     constructor(level, seed) {
@@ -40,6 +41,7 @@
             piece: ch === 'c' ? catPiece() : null,
             web: ch === 'w' ? 1 : 0,
             stone: ch === 's' ? 2 : ch === 'k' ? 1 : 0,
+            ice: ch === 'I' ? 2 : ch === 'i' ? 1 : 0,
           });
         }
         this.cells.push(row);
@@ -196,7 +198,7 @@
 
     /* ---------- borrar casillas ---------- */
     newResult(cascade) {
-      return { cleared: [], created: [], effects: [], stoneHits: [], webs: [], cats: [], collected: {}, score: 0, cascade: cascade || 0, converted: [] };
+      return { cleared: [], created: [], effects: [], stoneHits: [], webs: [], ices: [], cats: [], collected: {}, score: 0, cascade: cascade || 0, converted: [] };
     }
 
     mostCommonType() {
@@ -260,6 +262,7 @@
         if (!p) continue;
         if (p.cat) { res.cats.push({ r, c, piece: p }); ce.piece = null; res.score += 500; continue; }
         if (ce.web) { ce.web = 0; res.webs.push({ r, c }); res.score += 100; }
+        if (ce.ice) { ce.ice--; res.ices.push({ r, c, left: ce.ice }); res.score += 80; }
         ce.piece = null;
         res.cleared.push({ r, c, piece: p });
         if (p.t >= 0) res.collected[p.t] = (res.collected[p.t] || 0) + 1;
@@ -300,6 +303,7 @@
             const ce = this.cells[r][c];
             protect.add(key(r, c));
             if (ce.web) { ce.web = 0; res.webs.push({ r, c }); res.score += 100; }
+            if (ce.ice) { ce.ice--; res.ices.push({ r, c, left: ce.ice }); res.score += 80; }
             const p = ce.piece;
             p.sp = sp;
             if (sp === 'o') { res.collected[p.t] = (res.collected[p.t] || 0) + 1; p.t = -1; }
@@ -569,6 +573,7 @@
         if (g.k === 'collect') g.done += res.collected[g.t] || 0;
         else if (g.k === 'web') g.done += res.webs.length;
         else if (g.k === 'stone') g.done += res.stoneHits.filter((h) => h.left === 0).length;
+        else if (g.k === 'ice') g.done += res.ices.filter((h) => h.left === 0).length;
         else if (g.k === 'cat') g.done += res.cats.length;
         else if (g.k === 'score') g.done = this.score;
       }

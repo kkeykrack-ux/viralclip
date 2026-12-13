@@ -153,3 +153,18 @@ test('partidas completas en todos los niveles (sin errores ni casillas atascadas
   }
   console.log(report.join('\n'));
 });
+
+test('el hielo pierde una capa por cada ficha combinada encima y cuenta para el objetivo', () => {
+  const b = boardFrom(['abcdab', 'cdabcd', 'aabcda', 'bcdabc'], 4);
+  b.cells[2][0].ice = 2; b.cells[2][1].ice = 1; b.cells[0][0].ice = 1;
+  const { Tracker } = require('./sim.cjs');
+  const tr = new Tracker({ goals: [{ k: 'ice', n: 2 }] });
+  // c en (2,2) con a en (1,2): mueve la a abajo para hacer aaa en la fila 2
+  const { steps, value } = run(b.turn([1, 2], [2, 2]));
+  assert.equal(value, true);
+  steps.filter((s) => s.kind === 'clear').forEach((s) => tr.apply(s.res));
+  assert.equal(b.cells[2][0].ice, 1, 'el hielo grueso queda con una capa');
+  assert.equal(b.cells[2][1].ice, 0, 'el hielo fino se derrite');
+  assert.equal(b.cells[0][0].ice, 1, 'el hielo sin combinación encima sigue igual');
+  assert.ok(tr.goals[0].done >= 1);
+});

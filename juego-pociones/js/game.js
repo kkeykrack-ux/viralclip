@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { Board, Tracker } = PR.Engine;
-  const { LEVELS } = PR.Levels;
+  const { LEVELS, WORLDS } = PR.Levels;
   const Art = PR.Art, Snd = PR.Audio;
   const TAU = Math.PI * 2;
   const W = 390;
@@ -95,6 +95,12 @@
     q.fillStyle = Art.LG(q, 0, 0, 0, H, [[0, '#1a0b33'], [0.5, '#2e1452'], [1, '#120724']]); q.fillRect(0, 0, W, H);
     q.fillStyle = Art.RG(q, W / 2, H * 0.45, 40, H * 0.75, [[0, 'rgba(120,60,200,.18)'], [1, 'rgba(0,0,0,0)']]); q.fillRect(0, 0, W, H);
     bokeh(q, 40, ['rgba(255,190,90,.2)', 'rgba(160,110,255,.2)', 'rgba(110,255,160,.13)'], 0, H, rnd);
+  }
+  function drawIceBg(q) {
+    const rnd = seeded(91);
+    q.fillStyle = Art.LG(q, 0, 0, 0, H, [[0, '#0b1d3a'], [0.5, '#163d66'], [1, '#0a1630']]); q.fillRect(0, 0, W, H);
+    q.fillStyle = Art.RG(q, W / 2, H * 0.45, 40, H * 0.75, [[0, 'rgba(120,200,255,.2)'], [1, 'rgba(0,0,0,0)']]); q.fillRect(0, 0, W, H);
+    bokeh(q, 40, ['rgba(190,235,255,.2)', 'rgba(130,180,255,.18)', 'rgba(255,255,255,.12)'], 0, H, rnd);
   }
   function drawTitleBg(q) {
     const rnd = seeded(5);
@@ -229,6 +235,7 @@
     }
     for (const c of res.converted) { const v = game.vis.get(c.piece.id); if (v) v.s = 0.5; }
     for (const h of res.stoneHits) { Snd.play('stone'); shards(cellX(h.c), cellY(h.r), h.left ? 5 : 10, '#8f86a0'); }
+    for (const h of res.ices) { Snd.play('ice'); shards(cellX(h.c), cellY(h.r), h.left ? 5 : 9, '#cdefff'); }
     for (const w of res.webs) { Snd.play('web'); burst(cellX(w.c), cellY(w.r), '#eef', 10, 90); }
     for (const k of res.cats) {
       Snd.play('meow');
@@ -365,6 +372,7 @@
     if (gl.k === 'collect') Art.drawPiece(q, { t: gl.t, sp: null }, x, y, s);
     else if (gl.k === 'web') { q.save(); q.beginPath(); q.arc(x, y, s * 0.48, 0, TAU); q.fillStyle = 'rgba(0,0,0,.3)'; q.fill(); Art.web(q, x - s / 2, y - s / 2, s); q.restore(); }
     else if (gl.k === 'stone') Art.stone(q, x - s / 2, y - s / 2, s, 2);
+    else if (gl.k === 'ice') { Art.ice(q, x - s / 2, y - s / 2, s, 2); Art.sparkle(q, x + s * 0.18, y - s * 0.18, s * 0.16); }
     else if (gl.k === 'cat') Art.drawPiece(q, { cat: true }, x, y, s);
     else if (gl.k === 'score') Art.star(q, x, y, s * 0.42);
   }
@@ -404,6 +412,7 @@
     b.eachCell((ce, r, c) => { if (!ce.hole) g.rect(l.bx + c * cs - 0.5, l.by + r * cs - 0.5, cs + 1, cs + 1); });
     g.clip();
     b.eachCell((ce, r, c) => {
+      if (ce.ice) Art.ice(g, l.bx + c * cs, l.by + r * cs, cs, ce.ice);
       if (ce.stone) Art.stone(g, l.bx + c * cs, l.by + r * cs, cs, ce.stone);
     });
     const hintIds = new Set();
@@ -557,7 +566,7 @@
     }
   }
   function drawGame(dt) {
-    cachedBg('lab', drawLabBg);
+    if (game.L.world === 1) cachedBg('lab-ice', drawIceBg); else cachedBg('lab', drawLabBg);
     if (!game) return;
     updateVis(dt);
     for (const [k, v] of game.shake) { const nv = v - dt; if (nv <= 0) game.shake.delete(k); else game.shake.set(k, nv); }
@@ -630,6 +639,14 @@
     return [W / 2 + Math.sin(i * 1.05) * 112, base - i * MAP_GAP - (i === LEVELS.length ? 46 : 0)];
   }
   const mapContentH = () => 260 + (LEVELS.length) * MAP_GAP + 140;
+  /* Altura (en contenido) de la frontera entre dos mundos: a medio camino entre sus niveles. */
+  const worldEdgeY = (w) => (nodePos(WORLDS[w].from - 2)[1] + nodePos(WORLDS[w].from - 1)[1]) / 2;
+  const worldAtY = (y) => { let w = 0; for (let i = 1; i < WORLDS.length; i++) if (y < worldEdgeY(i)) w = i; return w; };
+  const lakeY = () => (nodePos(WORLDS[1].from + 8)[1] + nodePos(WORLDS[1].from + 9)[1]) / 2;
+  const WORLD_LOOK = [
+    { sky: ['#0e2a2a', '#143524', '#1c1238'], trees: ['#1f6b3a', '#2b8a4a', '#3fae5c'], panel: ['#2f8a45', '#15532a'], stroke: '#0b3317' },
+    { sky: ['#0d2140', '#16406a', '#1b2f55'], trees: ['#2f6f8f', '#4f97b8', '#dff4ff'], panel: ['#2f86b8', '#174d78'], stroke: '#0a2a45' },
+  ];
   function focusMap() {
     const cur = Math.min(save.unlocked, LEVELS.length) - 1;
     const [, y] = nodePos(cur);
@@ -642,11 +659,13 @@
   function buildDecor() {
     const rnd = seeded(31), list = [];
     const ch = mapContentH();
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 180; i++) {
       const x = rnd() * W, y = 120 + rnd() * (ch - 160);
       let near = false;
       for (let k = 0; k <= LEVELS.length; k++) { const [nx, ny] = nodePos(k); if (Math.hypot(nx - x, ny - y) < 58) near = true; }
-      if (!near) list.push({ x, y, k: 0.55 + rnd() * 0.7, kind: rnd() < 0.12 ? 'shroom' : 'tree' });
+      for (let w = 1; w < WORLDS.length; w++) if (Math.abs(y - worldEdgeY(w)) < 50) near = true;
+      if (WORLDS.length > 1 && Math.abs(y - lakeY()) < 70) near = true;
+      if (!near) list.push({ x, y, k: 0.55 + rnd() * 0.7, kind: rnd() < 0.12 ? 'shroom' : 'tree', w: worldAtY(y) });
     }
     list.sort((a, b) => a.y - b.y);
     return list;
@@ -655,11 +674,35 @@
     if (!map.drag) { map.scroll = clamp(map.scroll + map.vel * dt, 0, map.max); map.vel *= Math.pow(0.04, dt); if (Math.abs(map.vel) < 5) map.vel = 0; }
     map.max = Math.max(0, mapContentH() - H);
     const off = mapContentH() - H - map.scroll; // desplazamiento de contenido
-    g.fillStyle = Art.LG(g, 0, 0, 0, H, [[0, '#0e2a2a'], [0.5, '#143524'], [1, '#1c1238']]); g.fillRect(0, 0, W, H);
-    g.save(); g.translate(0, -off);
     const top = off - 80, bot = off + H + 80;
+    // cielo de cada mundo, fundido en la frontera
+    for (let w = 0; w < WORLDS.length; w++) {
+      const y0 = w + 1 < WORLDS.length ? worldEdgeY(w + 1) - off : -H, y1 = w > 0 ? worldEdgeY(w) - off : H * 2;
+      if (y1 < 0 || y0 > H) continue;
+      const lk = WORLD_LOOK[w].sky;
+      g.fillStyle = Art.LG(g, 0, 0, 0, H, [[0, lk[0]], [0.5, lk[1]], [1, lk[2]]]);
+      g.fillRect(0, Math.max(0, y0 - 60), W, Math.min(H, y1 + 60) - Math.max(0, y0 - 60));
+    }
+    for (let w = 1; w < WORLDS.length; w++) {
+      const ey = worldEdgeY(w) - off;
+      if (ey < -120 || ey > H + 120) continue;
+      const a = WORLD_LOOK[w].sky[1], b = WORLD_LOOK[w - 1].sky[1];
+      g.fillStyle = Art.LG(g, 0, ey - 90, 0, ey + 90, [[0, a], [1, b]]); g.fillRect(0, ey - 90, W, 180);
+    }
+    g.save(); g.translate(0, -off);
+    // lago helado del segundo mundo
+    if (WORLDS.length > 1) {
+      const ly = lakeY();
+      if (ly > top - 120 && ly < bot + 120) {
+        g.fillStyle = Art.LG(g, 0, ly - 60, 0, ly + 60, [[0, '#bfe9ff'], [1, '#6fb6e0']]);
+        g.beginPath(); g.ellipse(W * 0.5, ly, W * 0.62, 52, -0.08, 0, TAU); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 3; g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 2; g.lineCap = 'round';
+        [[-120, -18, 60], [40, 10, 90], [-40, 26, 50], [110, -24, 40]].forEach(([dx, dy, l]) => { g.beginPath(); g.moveTo(W / 2 + dx, ly + dy); g.lineTo(W / 2 + dx + l, ly + dy - l * 0.18); g.stroke(); });
+      }
+    }
     // río
-    const ry = mapContentH() * 0.42;
+    const ry = (nodePos(9)[1] + nodePos(10)[1]) / 2;
     if (ry > top - 100 && ry < bot + 100) {
       g.strokeStyle = Art.LG(g, 0, 0, W, 0, [[0, '#1d6f8a'], [1, '#2aa0b8']]); g.lineWidth = 34; g.lineCap = 'round';
       g.beginPath(); g.moveTo(-20, ry); g.bezierCurveTo(120, ry - 40, 200, ry + 80, 420, ry + 30); g.stroke();
@@ -668,8 +711,8 @@
     if (!mapDecor) mapDecor = buildDecor();
     for (const d of mapDecor) {
       if (d.y < top || d.y > bot + 60) continue;
-      if (d.kind === 'tree') Art.tree(g, d.x, d.y, d.k, ['#1f6b3a', '#2b8a4a', '#3fae5c']);
-      else Art.drawPiece(g, { t: 0, sp: null }, d.x, d.y, 28 * d.k);
+      if (d.kind === 'tree') Art.tree(g, d.x, d.y, d.k, WORLD_LOOK[d.w].trees);
+      else Art.drawPiece(g, { t: d.w ? 2 : 0, sp: null }, d.x, d.y, 28 * d.k);
     }
     // camino
     g.lineCap = 'round'; g.lineJoin = 'round';
@@ -703,16 +746,40 @@
         Art.text(g, 'Muy pronto', cx, cy - 49, 13, '#ffd66b', { font: 'body' });
       }
     }
+    // carteles de cada mundo
+    for (let w = 1; w < WORLDS.length; w++) {
+      const ey = worldEdgeY(w);
+      if (ey < top - 60 || ey > bot + 60) continue;
+      const open = save.unlocked >= WORLDS[w].from;
+      const lk = WORLD_LOOK[w];
+      Art.panel(g, W / 2 - 112, ey - 24, 224, 48, 16, lk.panel[0], lk.panel[1]);
+      Art.text(g, `Mundo ${w + 1} · ${WORLDS[w].name}`, W / 2 + (open ? 0 : 12), ey + 8, 18, '#fff', { stroke: lk.stroke, sw: 4, maxW: open ? 196 : 170 });
+      if (!open) Art.lock(g, W / 2 - 88, ey, 18);
+    }
     // bruja sobre el nivel actual
     const [ax, ay] = nodePos(cur - 1);
     Art.witch(g, ax + (ax > W / 2 ? -50 : 50), ay - 38 + Math.sin(now * 3) * 3, 19);
     g.restore();
+    // nieve sobre el segundo mundo
+    if (WORLDS.length > 1) {
+      const edge = worldEdgeY(1) - off;
+      if (edge > 0) {
+        g.save(); g.beginPath(); g.rect(0, 0, W, Math.min(H, edge)); g.clip(); g.fillStyle = 'rgba(255,255,255,.75)';
+        for (let i = 0; i < 46; i++) {
+          const sp = 18 + (i % 5) * 7, y = ((i * 137.3 + now * sp) % (H + 20)) - 10;
+          const x = (i * 83.7 + Math.sin(now * 0.8 + i) * 14 + W) % W;
+          g.beginPath(); g.arc(x, y, 1 + (i % 3) * 0.7, 0, TAU); g.fill();
+        }
+        g.restore();
+      }
+    }
     // cabecera
     g.fillStyle = Art.LG(g, 0, 0, 0, 120, [[0, 'rgba(10,20,15,.96)'], [1, 'rgba(10,20,15,0)']]); g.fillRect(0, 0, W, 120);
     pill(14, 14, 104, (q, x, y) => Art.star(q, x, y, 10), String(totalStars()), null);
     pill(W - 136, 14, 122, (q, x, y) => Art.coin(q, x, y, 9), save.coins.toLocaleString('es-ES'), () => { modal = { type: 'shop', from: 'map' }; });
-    Art.panel(g, 70, 58, W - 140, 50, 18, '#2f8a45', '#15532a');
-    Art.text(g, 'Bosque Encantado', W / 2, 92, 24, '#fff', { stroke: '#0b3317', sw: 5 });
+    const wv = worldAtY(off + H * 0.55), wl = WORLD_LOOK[wv];
+    Art.panel(g, 70, 58, W - 140, 50, 18, wl.panel[0], wl.panel[1]);
+    Art.text(g, WORLDS[wv].name, W / 2, 92, 24, '#fff', { stroke: wl.stroke, sw: 5, maxW: W - 170 });
     // barra inferior
     g.fillStyle = Art.LG(g, 0, H - 96, 0, H, [[0, 'rgba(18,8,36,0)'], [0.45, 'rgba(18,8,36,.92)'], [1, '#120626']]); g.fillRect(0, H - 96, W, 96);
     const p1 = btn('home', 34, H - 72, 52, 52, () => { Snd.play('click'); go('title'); });
@@ -721,6 +788,11 @@
     Art.roundBtn(g, W / 2, H - 46, 25, (q, x, y, r) => Art.gift(q, x, y, r * 0.62), null, p2);
     const p3 = btn('settings', W - 86, H - 72, 52, 52, () => { Snd.play('click'); modal = { type: 'settings' }; });
     Art.roundBtn(g, W - 60, H - 46, 25, (q, x, y, r) => Art.gear(q, x, y, r * 0.6), null, p3);
+    if (!giftOffered && !modal && !fade.then && fade.a < 0.05) {
+      giftOffered = true;
+      const d = giftDay();
+      if (d) { modal = { type: 'gift', day: d, claimed: false }; Snd.play('gift'); }
+    }
   }
   function pill(x, y, w, icon, val, onPlus) {
     Art.rr(g, x, y, w, 32, 16); g.fillStyle = 'rgba(15,6,30,.8)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,214,120,.6)'; g.stroke();
@@ -735,6 +807,48 @@
 
   /* ================== VENTANAS ================== */
   function dim(a = 0.6) { g.fillStyle = `rgba(8,2,20,${a})`; g.fillRect(0, 0, W, H); }
+  /* ---------- regalo diario ---------- */
+  const DAILY = [20, 30, 40, 50, 60, 80, 100];
+  const dayNum = (d) => Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  let giftOffered = false;
+  function giftDay() {
+    const today = dayNum(new Date());
+    if (save.giftDay === today) return 0;
+    return save.giftDay === today - 1 ? (save.giftStreak || 0) % 7 + 1 : 1;
+  }
+  function claimGift(day) {
+    save.giftDay = dayNum(new Date()); save.giftStreak = day;
+    save.coins += DAILY[day - 1];
+    if (day === 7) BOOSTERS.forEach((bo) => { save.boosters[bo.k]++; });
+    persist();
+  }
+  function modalGift(m) {
+    const h = 400, y = (H - h) / 2;
+    Art.panel(g, 24, y, W - 48, h, 24);
+    Art.rr(g, W / 2 - 110, y - 24, 220, 48, 24); g.fillStyle = Art.LG(g, 0, y - 24, 0, y + 24, [[0, '#ffe28a'], [1, '#e39a1c']]); g.fill(); g.lineWidth = 3; g.strokeStyle = '#7a4a00'; g.stroke();
+    Art.text(g, 'Regalo diario', W / 2, y + 11, 26, '#fff', { stroke: '#7a4a00', sw: 5 });
+    Art.text(g, m.claimed ? '¡Vuelve mañana a por más!' : 'Entra cada día para mejorar tu regalo.', W / 2, y + 60, 14, '#e6d8ff', { font: 'body', weight: 700, maxW: W - 90 });
+    const bw = 62, gap = 8, rowX = (n) => W / 2 - (n * bw + (n - 1) * gap) / 2;
+    DAILY.forEach((c, i) => {
+      const d = i + 1, row = i < 4 ? 0 : 1, n = row ? 3 : 4, col = row ? i - 4 : i;
+      const bx = rowX(n) + col * (bw + gap), by = y + 84 + row * 96, w2 = d === 7 ? bw : bw;
+      const isToday = d === m.day, past = d < m.day || (m.claimed && isToday);
+      Art.rr(g, bx, by, w2, 84, 14);
+      g.fillStyle = isToday ? Art.LG(g, 0, by, 0, by + 84, [[0, '#ff9fd8'], [1, '#b0157a']]) : past ? 'rgba(60,170,90,.35)' : 'rgba(0,0,0,.3)';
+      g.fill();
+      if (isToday) { g.save(); g.lineWidth = 3; g.strokeStyle = '#ffe28a'; g.shadowColor = '#ffd34a'; g.shadowBlur = 12 + Math.sin(now * 5) * 6; g.stroke(); g.restore(); }
+      Art.text(g, `Día ${d}`, bx + w2 / 2, by + 20, 13, '#fff', { font: 'body', weight: 900 });
+      if (d === 7) Art.gift(g, bx + w2 / 2, by + 44, 15); else Art.coin(g, bx + w2 / 2, by + 44, 12);
+      Art.text(g, String(c), bx + w2 / 2, by + 75, 15, '#ffe28a', { font: 'body' });
+      if (past) Art.check(g, bx + w2 - 12, by + 12, 10);
+    });
+    Art.text(g, 'El día 7 incluye además una ayuda de cada tipo.', W / 2, y + 296, 12.5, '#bfaee0', { font: 'body', weight: 700, maxW: W - 90 });
+    if (m.claimed) bigBtn('claim', W / 2 - 100, y + h - 82, 200, 56, 'Continuar', ['#ffd65a', '#e08a12', '#7a4a00'], () => { modal = null; });
+    else bigBtn('claim', W / 2 - 100, y + h - 82, 200, 56, 'Recoger', ['#9bff5a', '#2cb33c', '#13631f'], () => {
+      claimGift(m.day); m.claimed = true; Snd.play('gift'); Snd.play('coin');
+      burst(W / 2, y + 160, '#ffd34a', 26, 220);
+    });
+  }
   function closeBtn(x, y, onTap) {
     const pr = btn('close', x - 24, y - 24, 48, 48, () => { Snd.play('click'); onTap(); });
     Art.roundBtn(g, x, y, 18, (q, cx, cy, r) => Art.closeIcon(q, cx, cy, r * 0.7), null, pr);
@@ -748,6 +862,7 @@
     if (gl.k === 'collect') return `Recoge ${gl.n} ${Art.NAMES[gl.t]}`;
     if (gl.k === 'web') return `Rompe ${gl.n} telarañas`;
     if (gl.k === 'stone') return `Rompe ${gl.n} piedras`;
+    if (gl.k === 'ice') return `Derrite ${gl.n} placas de hielo`;
     if (gl.k === 'cat') return gl.n === 1 ? 'Espanta al gato' : `Espanta ${gl.n} gatos`;
     return `Consigue ${gl.n.toLocaleString('es-ES')} puntos`;
   }
@@ -764,6 +879,7 @@
     else if (m.type === 'lose') modalLose();
     else if (m.type === 'shop') modalShop(m);
     else if (m.type === 'settings') modalSettings(m);
+    else if (m.type === 'gift') modalGift(m);
     g.restore();
   }
   function modalStart(m) {

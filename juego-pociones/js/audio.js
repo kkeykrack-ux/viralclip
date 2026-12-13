@@ -62,6 +62,7 @@
       case 'orb': for (let i = 0; i < 8; i++) tone('sine', hz(24 + SCALE[i]), hz(24 + SCALE[i]) * 1.02, 0.25, 0.12, i * 0.035); noise(0.4, 0.1, 6000, 2000, 'highpass'); break;
       case 'web': noise(0.18, 0.25, 4000, 1500, 'bandpass', 0, 1.5); break;
       case 'stone': noise(0.16, 0.4, 700, 200, 'lowpass'); tone('square', 110, 60, 0.08, 0.08); break;
+      case 'ice': noise(0.14, 0.3, 5200, 2600, 'highpass', 0, 1); tone('sine', 2637, 3136, 0.09, 0.06); tone('sine', 3520, 3520, 0.12, 0.04, 0.04); break;
       case 'meow': { const c = A.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
         o.type = 'sawtooth'; o.frequency.setValueAtTime(500, t); o.frequency.linearRampToValueAtTime(820, t + 0.12); o.frequency.linearRampToValueAtTime(420, t + 0.42);
         f.type = 'bandpass'; f.Q.value = 4; f.frequency.setValueAtTime(900, t); f.frequency.linearRampToValueAtTime(1600, t + 0.15); f.frequency.linearRampToValueAtTime(700, t + 0.42);
@@ -75,6 +76,7 @@
       case 'magic': for (let i = 0; i < 12; i++) tone('sine', hz(19 + SCALE[i]), hz(19 + SCALE[i]), 0.3, 0.1, i * 0.05); break;
       case 'goal': tone('sine', 1320, 1760, 0.12, 0.14); break;
       case 'shuffle': noise(0.5, 0.15, 500, 3000, 'bandpass', 0, 1); break;
+      case 'gift': [0, 7, 12, 16, 19].forEach((s2, i) => tone('sine', hz(24 + s2), hz(24 + s2), 0.3, 0.16, i * 0.07)); break;
       case 'booster': tone('triangle', 520, 1040, 0.2, 0.2); break;
       default: break;
     }

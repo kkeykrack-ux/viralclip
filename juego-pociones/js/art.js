@@ -168,6 +168,27 @@
     }
     g.restore();
   }
+  /* Hielo bajo la ficha: placa translúcida con escarcha; más opaca si tiene dos capas. */
+  function ice(g, x, y, s, hp) {
+    const m = s * 0.04;
+    g.save();
+    rr(g, x + m, y + m, s - m * 2, s - m * 2, s * 0.16);
+    g.fillStyle = LG(g, x, y, x + s, y + s, hp > 1 ? [[0, 'rgba(230,250,255,.9)'], [1, 'rgba(120,196,240,.82)']] : [[0, 'rgba(200,240,255,.5)'], [1, 'rgba(110,190,240,.42)']]);
+    g.fill();
+    g.lineWidth = Math.max(1, s * 0.035); g.strokeStyle = hp > 1 ? 'rgba(240,252,255,.95)' : 'rgba(230,250,255,.7)'; g.stroke();
+    g.clip();
+    g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = Math.max(0.8, s * 0.02); g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x + s * 0.1, y + s * 0.34); g.lineTo(x + s * 0.34, y + s * 0.1);
+    g.moveTo(x + s * 0.12, y + s * 0.56); g.lineTo(x + s * 0.56, y + s * 0.12);
+    g.moveTo(x + s * 0.64, y + s * 0.9); g.lineTo(x + s * 0.9, y + s * 0.64); g.stroke();
+    if (hp > 1) {
+      rr(g, x + s * 0.13, y + s * 0.13, s * 0.74, s * 0.74, s * 0.1);
+      g.lineWidth = Math.max(1, s * 0.03); g.strokeStyle = 'rgba(255,255,255,.75)'; g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.5)';
+      [[0.22, 0.78], [0.8, 0.24], [0.5, 0.5]].forEach(([a, b]) => { g.beginPath(); g.arc(x + a * s, y + b * s, s * 0.035, 0, TAU); g.fill(); });
+    }
+    g.restore();
+  }
   function stone(g, x, y, s, hp) {
     rr(g, x + s * 0.06, y + s * 0.06, s * 0.88, s * 0.88, s * 0.2);
     g.fillStyle = LG(g, x, y, x, y + s, hp > 1 ? [[0, '#b2a9c2'], [1, '#5f556e']] : [[0, '#9d93ad'], [1, '#4c4359']]); g.fill();
@@ -409,7 +430,7 @@
 
   root.PR = root.PR || {};
   root.PR.Art = {
-    TAU, FONT_T, FONT_B, COLORS, NAMES, LG, RG, rr, gloss, sparkle, PIECES, flask, orb, cat, web, stone, stripes,
+    TAU, FONT_T, FONT_B, COLORS, NAMES, LG, RG, rr, gloss, sparkle, PIECES, flask, orb, cat, web, ice, stone, stripes,
     setScale, sprite, blit, drawPiece, goldFrame, panel, text, wrap, button3d, roundBtn, heart, coin, star, lock, gear,
     pauseIcon, closeIcon, speaker, note, spoon, fire, broom, gift, home, retry, play, check, cauldron, tree, witch, castle,
   };

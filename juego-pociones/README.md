@@ -7,16 +7,17 @@ Juego de combinar tres fichas iguales ambientado en el taller de una bruja. Se j
 ## Cómo se juega
 
 - **Desliza** una ficha hacia su vecina (o tócalas una tras otra) para juntar 3 o más iguales.
-- Cada nivel tiene un **objetivo**: recoger ingredientes, romper telarañas o piedras, espantar al gato o llegar a unos puntos. Hay que cumplirlo antes de quedarse sin movimientos.
+- Cada nivel tiene un **objetivo**: recoger ingredientes, romper telarañas o piedras, derretir hielo, espantar al gato o llegar a unos puntos. Hay que cumplirlo antes de quedarse sin movimientos.
 - **Fichas especiales:**
   - 4 en línea → **ficha rayada**: limpia toda la fila o la columna.
   - Forma de L o T → **frasco explosivo**: estalla a su alrededor.
   - 5 en línea → **orbe de estrellas**: intercámbialo con una ficha para eliminar todas las de ese tipo.
   - Dos especiales juntas se combinan en efectos aún más grandes.
-- **Obstáculos:** telarañas (la ficha atrapada no se mueve), piedras (dos golpes) y un gato que cambia de sitio cada dos movimientos.
+- **Obstáculos:** telarañas (la ficha atrapada no se mueve), piedras (dos golpes), hielo bajo las fichas (una o dos capas) y un gato que cambia de sitio cada dos movimientos.
 - **Hora mágica:** al ganar, los movimientos sobrantes se convierten en fichas rayadas que dan puntos extra.
 - **Potenciadores:** cuchara (quita una ficha), fuego (cuadro de 3×3) y escoba (fila entera). Se compran con las monedas que se ganan.
-- 20 niveles en el **Bosque Encantado**, con 3 estrellas en cada uno. El progreso se guarda en el navegador.
+- 40 niveles en dos mundos: el **Bosque Encantado** (1–20) y el **Lago Helado** (21–40), con 3 estrellas en cada uno. El progreso se guarda en el navegador.
+- **Regalo diario:** monedas cada día que entras; si vuelves 7 días seguidos, el séptimo trae también una ayuda de cada tipo.
 
 | Mapa | Partida |
 |---|---|
@@ -37,7 +38,7 @@ Después se abre `http://localhost:8080` en el navegador.
 | Archivo | Qué hace |
 |---|---|
 | `js/engine.js` | Motor del tablero: combinaciones, fichas especiales, gravedad, obstáculos, mezclas y la secuencia de cada jugada. No dibuja nada. |
-| `js/levels.js` | Los 20 niveles: plano, colores, movimientos, objetivos y puntos para las estrellas. |
+| `js/levels.js` | Los 40 niveles y los dos mundos: plano, colores, movimientos, objetivos y puntos para las estrellas. |
 | `js/art.js` | Todas las ilustraciones, dibujadas con código en canvas (sin imágenes). |
 | `js/audio.js` | Efectos y música generados en el navegador (sin archivos de sonido). |
 | `js/game.js` | Pantallas, animaciones, controles, menús, tienda y progreso guardado. |

@@ -35,6 +35,7 @@ function weigh(tr) {
   for (const g of tr.goals) v += g.k === 'score' ? 0 : Math.min(g.done, g.n) * 25;
   return v;
 }
+function iceLayers(b) { let n = 0; b.eachCell((ce) => { n += ce.ice || 0; }); return n; }
 function play(L, seed, greedy) {
   const b = new Board(L, seed);
   const tr = new Tracker(L);
@@ -65,7 +66,7 @@ function play(L, seed, greedy) {
         t2.score = tr.score;
         let r; const gen = c.turn(...m);
         while (!(r = gen.next()).done) if (r.value.kind === 'clear') t2.apply(r.value.res);
-        const v = weigh(t2) - weigh(tr) + rng() * 0.5;
+        const v = weigh(t2) - weigh(tr) + (iceLayers(b) - iceLayers(c)) * 10 + rng() * 0.5;
         if (v > best) { best = v; pick = m; }
       }
     }
