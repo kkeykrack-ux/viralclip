@@ -17,10 +17,25 @@
       const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
         const d = JSON.parse(raw);
-        return Object.assign({}, DEFAULT_SAVE, d, { boosters: Object.assign({}, DEFAULT_SAVE.boosters, d.boosters || {}) });
+        if (d && typeof d === 'object') return clean(Object.assign({}, DEFAULT_SAVE, d, { boosters: Object.assign({}, DEFAULT_SAVE.boosters, d.boosters || {}) }));
       }
     } catch (e) { /* sin almacenamiento: se juega igual */ }
     return JSON.parse(JSON.stringify(DEFAULT_SAVE));
+  }
+  /* Corrige un guardado dañado o editado a mano para que nunca rompa el juego. */
+  function clean(d) {
+    const int = (v, lo, hi, def) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; };
+    const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
+    d.unlocked = int(d.unlocked, 1, LEVELS.length, 1);
+    d.coins = int(d.coins, 0, 1e9, DEFAULT_SAVE.coins);
+    const stars = {}, best = {};
+    for (const [k, v] of Object.entries(obj(d.stars))) { const id = int(k, 1, LEVELS.length, 0), n = int(v, 0, 3, 0); if (id && n) stars[id] = n; }
+    for (const [k, v] of Object.entries(obj(d.best))) { const id = int(k, 1, LEVELS.length, 0), n = int(v, 0, 1e9, 0); if (id && n) best[id] = n; }
+    d.stars = stars; d.best = best;
+    for (const k of Object.keys(DEFAULT_SAVE.boosters)) d.boosters[k] = int(d.boosters[k], 0, 999, DEFAULT_SAVE.boosters[k]);
+    d.sound = d.sound !== false; d.music = d.music !== false;
+    if (d.giftDay != null) { d.giftDay = int(d.giftDay, 0, 1e7, undefined); d.giftStreak = int(d.giftStreak, 0, 7, 0); }
+    return d;
   }
   function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignorar */ } }
   const totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0);
@@ -190,10 +205,17 @@
     if (!moving && !game.dying.length && settleWaiters.length) { const w = settleWaiters; settleWaiters = []; w.forEach((f) => f()); }
   }
 
+  /* ¿Sigue en pantalla la partida G? Una animación se detiene si el jugador salió o empezó otra. */
+  const alive = (G) => !!G && game === G && screen === 'game';
+  /* El tablero acepta toques solo sin ventanas abiertas ni transiciones. */
+  const boardFree = () => !!game && screen === 'game' && !modal && !fade.then && !game.busy && !game.ended;
+
   /* Recorre una secuencia del motor animando cada paso. */
   async function runGen(gen) {
+    const G = game;
     let r;
     while (!(r = gen.next()).done) {
+      if (!alive(G)) return false;
       const s = r.value;
       if (s.kind === 'swap') { Snd.play('swap'); await settled(); }
       else if (s.kind === 'swapBack') { Snd.play('nope'); await settled(); }
@@ -204,6 +226,7 @@
       else if (s.kind === 'shuffle') { showBanner('¡A mezclar!', 0.9, 'No quedaban jugadas'); Snd.play('shuffle'); await settled(); await wait(0.3); }
       else if (s.kind === 'convert') { Snd.play('magic'); s.list.forEach(({ r, c }) => burst(cellX(c), cellY(r), '#fff6a0', 6)); await wait(0.45); }
     }
+    if (!alive(G)) return false;
     return r.value;
   }
 
@@ -257,22 +280,24 @@
   }
 
   async function trySwap(a, b2) {
-    const B = game.board;
-    if (game.busy || game.ended) return;
+    if (!boardFree()) return;
+    const G = game, B = game.board;
     if (!B.swappable(...a) || !B.swappable(...b2)) { game.shake.set(a[0] * 64 + a[1], 0.3); Snd.play('nope'); return; }
     game.busy = true; game.sel = null; game.hint = null; game.idle = 0;
     const ok = await runGen(B.turn(a, b2));
-    if (ok) await endOfMove();
-    game.busy = false;
+    if (ok && alive(G)) await endOfMove(G);
+    G.busy = false;
   }
-  async function endOfMove() {
-    if (game.tr.complete()) return win();
-    await runGen(game.board.afterMove(game.made));
-    if (game.tr.complete()) return win();
-    if (game.moves <= 0) return lose();
+  async function endOfMove(G) {
+    if (G.tr.complete()) return win(G);
+    await runGen(G.board.afterMove(G.made));
+    if (!alive(G)) return;
+    if (G.tr.complete()) return win(G);
+    if (G.moves <= 0) return lose();
   }
   async function useBooster(kind, r, c) {
-    const B = game.board;
+    if (!boardFree() || !save.boosters[kind]) return;
+    const G = game, B = game.board;
     if (!B.playable(r, c)) return;
     let list = [];
     if (kind === 'spoon') list = [[r, c]];
@@ -285,17 +310,19 @@
     if (kind === 'fire') Snd.play('boom');
     if (kind === 'broom') Snd.play('zap');
     await wait(0.18);
-    await runGen(B.boost(list));
-    if (game.tr.complete()) await win();
-    game.busy = false;
+    if (alive(G)) await runGen(B.boost(list));
+    if (alive(G) && G.tr.complete()) await win(G);
+    G.busy = false;
   }
   function starsFor(score, L) { return 1 + (score >= L.stars[1] ? 1 : 0) + (score >= L.stars[2] ? 1 : 0); }
-  async function win() {
-    if (game.ended) return;
-    game.ended = true; game.busy = true;
+  async function win(G) {
+    G = G || game;
+    if (!alive(G) || G.ended) return;
+    G.ended = true; G.busy = true;
     Snd.play('win');
     showBanner('¡Poción lista!', 1.4, 'Objetivos cumplidos');
     await wait(1.5);
+    if (!alive(G)) return;
     if (game.moves > 0) {
       showBanner('¡Hora mágica!', 1.1, 'Los movimientos sobrantes dan puntos');
       await wait(0.9);
@@ -305,6 +332,7 @@
       game.moves = 0;
       await runGen(game.board.magic(n));
       await wait(0.4);
+      if (!alive(G)) return;
     }
     const L = game.L, score = game.tr.score, stars = starsFor(score, L);
     const prev = save.stars[L.id] || 0;
@@ -323,7 +351,7 @@
     modal = { type: 'lose', t0: now };
   }
   async function buyMoves() {
-    if (save.coins < 100 || game.extraBought) return;
+    if (!game || save.coins < 100 || game.extraBought) return;
     save.coins -= 100; persist(); Snd.play('coin');
     game.extraBought = true; game.moves += 5; game.ended = false; modal = null;
     floater('+5 movimientos', W / 2, game.lay.by + game.lay.bh / 2, '#c6ff7a', 26);
@@ -337,8 +365,9 @@
     return [r, c];
   }
   function boardDown(px, py) {
+    if (!boardFree()) return false;
     const cl = cellAt(px, py);
-    if (!cl || game.busy || game.ended) return false;
+    if (!cl) return false;
     if (game.booster) {
       if (game.board.playable(...cl)) useBooster(game.booster, ...cl);
       return true;
@@ -348,6 +377,7 @@
   }
   function boardMove(px, py) {
     const d = game.drag; if (!d) return;
+    if (!boardFree()) { game.drag = null; return; }
     const dx = px - d.x, dy = py - d.y, th = game.lay.cell * 0.42;
     if (Math.abs(dx) < th && Math.abs(dy) < th) return;
     const [r, c] = d.cell;
@@ -358,6 +388,7 @@
   function boardUp() {
     const d = game.drag; if (!d) return;
     game.drag = null;
+    if (!boardFree()) return;
     const cl = d.cell;
     if (game.sel) {
       const [r, c] = game.sel;
@@ -550,7 +581,7 @@
       const n = save.boosters[bo.k];
       const id = 'boost-' + bo.k;
       const pr = btn(id, x - 32, y - 32, 64, 64, () => {
-        if (game.busy || game.ended) return;
+        if (!game || game.busy || game.ended) return;
         Snd.play('click');
         if (game.booster === bo.k) { game.booster = null; return; }
         if (n > 0) { game.booster = bo.k; game.sel = null; }
@@ -576,8 +607,8 @@
     }
   }
   function drawGame(dt) {
+    if (!game) { cachedBg('lab', drawLabBg); return; }
     if (game.L.world === 1) cachedBg('lab-ice', drawIceBg); else cachedBg('lab', drawLabBg);
-    if (!game) return;
     updateVis(dt);
     for (const [k, v] of game.shake) { const nv = v - dt; if (nv <= 0) game.shake.delete(k); else game.shake.set(k, nv); }
     // pista tras unos segundos sin jugar
@@ -586,7 +617,7 @@
       if (game.idle > (game.L.id <= 2 ? 2.2 : 6) && !game.hint) game.hint = game.board.findMove();
     }
     // barra superior
-    const pr = btn('pause', 14, 8, 44, 44, () => { if (!game.busy && !game.ended) { Snd.play('click'); game.booster = null; modal = { type: 'pause' }; } });
+    const pr = btn('pause', 14, 8, 44, 44, () => { if (game && !game.busy && !game.ended) { Snd.play('click'); game.booster = null; modal = { type: 'pause' }; } });
     Art.roundBtn(g, 36, 30, 18, (q, cx, cy, r) => Art.pauseIcon(q, cx, cy, r * 0.8), null, pr);
     Art.text(g, 'Nivel ' + game.L.id, W / 2, 39, 24, '#fff', { stroke: '#2a0f4a', sw: 5 });
     Art.coin(g, W - 84, 30, 9); Art.text(g, save.coins.toLocaleString('es-ES'), W - 70, 36, 16, '#fff', { al: 'left', font: 'body' });
@@ -925,7 +956,7 @@
     Art.panel(g, 40, y, W - 80, h, 24);
     Art.text(g, 'Pausa', W / 2, y + 50, 34, '#fff', { stroke: '#2a0f4a', sw: 6 });
     bigBtn('resume', W / 2 - 110, y + 78, 220, 54, 'Continuar', GREEN, () => { modal = null; }, 22);
-    bigBtn('restart', W / 2 - 110, y + 148, 220, 54, 'Reiniciar', PURPLE, () => { const id = game.L.id; go('game', () => startLevel(id)); }, 22);
+    bigBtn('restart', W / 2 - 110, y + 148, 220, 54, 'Reiniciar', PURPLE, () => { if (!game) return; const id = game.L.id; go('game', () => startLevel(id)); }, 22);
     bigBtn('tomap', W / 2 - 110, y + 218, 220, 54, 'Salir al mapa', PINK, () => { go('map', () => { game = null; focusMap(); }); }, 22);
     soundToggles(y + h - 60);
   }
@@ -955,10 +986,11 @@
     Art.coin(g, W / 2 - 40, y + 272, 11); Art.text(g, '+' + m.coins, W / 2 + 10, y + 279, 20, '#ffe28a', { font: 'body' });
     const next = game.L.id < LEVELS.length;
     bigBtn('next', W / 2 - 110, y + h - 106, 220, 56, next ? 'Siguiente' : 'Volver al mapa', GREEN, () => {
+      if (!game) return;
       if (next) { const id = game.L.id + 1; go('map', () => { game = null; focusMap(); modal = { type: 'start', id }; }); }
       else go('map', () => { game = null; focusMap(); });
     }, 24);
-    const pr = btn('replay', W / 2 - 60, y + h - 42, 120, 34, () => { Snd.play('click'); const id = game.L.id; go('game', () => startLevel(id)); });
+    const pr = btn('replay', W / 2 - 60, y + h - 42, 120, 34, () => { if (!game) return; Snd.play('click'); const id = game.L.id; go('game', () => startLevel(id)); });
     Art.text(g, 'Jugar otra vez', W / 2, y + h - 20 + (pr ? 1 : 0), 15, '#d9c8f5', { font: 'body', weight: 800 });
   }
   function modalLose() {
@@ -979,7 +1011,7 @@
     const can = save.coins >= 100 && !game.extraBought;
     bigBtn('extra', W / 2 - 125, by, 250, 56, game.extraBought ? 'Ya usado' : '+5 movimientos', GOLD, buyMoves, 22, !can);
     if (!game.extraBought) { Art.coin(g, W / 2 - 18, by + 74, 9); Art.text(g, '100', W / 2 + 12, by + 80, 15, save.coins >= 100 ? '#ffe28a' : '#ff9fb0', { font: 'body' }); }
-    bigBtn('retry', W / 2 - 125, y + h - 84, 120, 52, 'Reintentar', GREEN, () => { const id = game.L.id; go('game', () => startLevel(id)); }, 18);
+    bigBtn('retry', W / 2 - 125, y + h - 84, 120, 52, 'Reintentar', GREEN, () => { if (!game) return; const id = game.L.id; go('game', () => startLevel(id)); }, 18);
     bigBtn('quit', W / 2 + 5, y + h - 84, 120, 52, 'Mapa', PINK, () => { go('map', () => { game = null; focusMap(); }); }, 18);
   }
   function modalShop(m) {
@@ -1076,7 +1108,9 @@
 
   let last = performance.now();
   function frame(t) {
-    const dt = Math.min(0.05, (t - last) / 1000);
+    // El siguiente fotograma se pide primero: un fallo al dibujar nunca debe congelar el juego.
+    requestAnimationFrame(frame);
+    const dt = Math.max(0, Math.min(0.05, (t - last) / 1000));
     last = t; now += dt;
     for (let i = waits.length - 1; i >= 0; i--) if (now >= waits[i].t) { const w = waits.splice(i, 1)[0]; w.res(); }
     g.setTransform(scale, 0, 0, scale, 0, 0);
@@ -1087,12 +1121,10 @@
     else drawGame(dt);
     drawParticles(dt);
     drawModal();
-    if (fade.target !== fade.a) {
-      fade.a = fade.target > fade.a ? Math.min(1, fade.a + dt * 5) : Math.max(0, fade.a - dt * 4);
-      if (fade.a === 1 && fade.then) { const f = fade.then; fade.then = null; f(); }
-    }
+    if (fade.target !== fade.a) fade.a = fade.target > fade.a ? Math.min(1, fade.a + dt * 5) : Math.max(0, fade.a - dt * 4);
+    // Fuera del «if» anterior: si el cambio de pantalla se pide con el fundido ya a 1, también se ejecuta.
+    if (fade.a === 1 && fade.target === 1 && fade.then) { const f = fade.then; fade.then = null; f(); btns = []; pressed = null; }
     if (fade.a > 0) { g.fillStyle = `rgba(10,3,24,${fade.a})`; g.fillRect(0, 0, W, H); }
-    requestAnimationFrame(frame);
   }
 
   /* ---------- puntero ---------- */
@@ -1112,7 +1144,7 @@
     const [px, py] = toLocal(e);
     try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignorar */ }
     const b = topBtn(px, py);
-    pressed = b ? { id: b.id, b } : null;
+    pressed = b ? { id: b.id, b, screen, modal } : null;
     if (b && b.id === 'board') { pressed = null; boardDown(px, py); }
     if (screen === 'map' && !modal) { map.drag = { y: py, s: map.scroll, last: py, t: now }; map.moved = false; map.vel = 0; }
   });
@@ -1135,7 +1167,13 @@
     const [px, py] = toLocal(e);
     if (screen === 'game' && game) boardUp();
     if (map.drag) { map.drag = null; if (!map.moved) map.vel = 0; }
-    if (pressed) { const b = pressed.b; pressed = null; if (b.onTap && hit(b, px, py)) b.onTap(); }
+    if (pressed) {
+      // El toque vale solo si la pantalla y la ventana no cambiaron mientras se mantenía pulsado;
+      // se usa el botón del último fotograma para no ejecutar acciones de una pantalla que ya se cerró.
+      const p = pressed; pressed = null;
+      const b = p.screen === screen && p.modal === modal && !fade.then ? btns.find((x) => x.id === p.id) : null;
+      if (b && b.onTap && hit(b, px, py)) b.onTap();
+    }
     setTimeout(() => { map.moved = false; }, 0);
   };
   cv.addEventListener('pointerup', up);

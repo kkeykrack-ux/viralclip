@@ -70,6 +70,12 @@ node juego-pociones/tests/e2e.cjs
 
 Abre el juego en Chromium con cuatro tamaños de pantalla (móvil, móvil pequeño, tableta y ordenador), lo recorre con toques simulados (portada, mapa, partida, potenciador, pausa, victoria, derrota, tienda y ajustes) y falla si aparece cualquier error en la consola. Las capturas se guardan en `tests/capturas/`. Necesita Playwright.
 
+```bash
+node juego-pociones/tests/aleatorio.cjs 1 600
+```
+
+Prueba de estrés: un jugador aleatorio toca botones y casillas sin parar, cambia el tamaño de la ventana y simula cambios de pestaña. Falla si aparece un error en la consola o si el juego se queda bloqueado. El primer número es la semilla (cada una hace una partida distinta) y el segundo, la cantidad de acciones.
+
 ## Versión de un solo archivo
 
 ```bash
