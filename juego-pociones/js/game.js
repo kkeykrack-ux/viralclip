@@ -172,42 +172,186 @@
   function drawTitleVignette(q) {
     q.fillStyle = Art.RG(q, W / 2, H * 0.45, H * 0.28, H * 0.78, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.5)']]); q.fillRect(0, 0, W, H);
   }
-  /* Logotipo: letras con rebote, relieve de color, contorno, cara con degradado y brillo. */
-  function logoWord(q, txt, cx, cy, size, face, side, arc, rot) {
-    const font = `${size}px ${Art.FONT_T}`;
-    q.font = font;
-    const ws = [...txt].map((c) => q.measureText(c).width), sp = -1;
-    const total = ws.reduce((a, b) => a + b, 0) + sp * (txt.length - 1);
-    let x = -total / 2;
-    const L = [...txt].map((c, i) => { const k = (i + 0.5) / txt.length - 0.5; const l = { c, x: x + ws[i] / 2, y: k * k * arc * size * 4 - (i % 2 ? size * 0.03 : 0), r: k * arc * 1.4 + (i % 2 ? 0.035 : -0.035) }; x += ws[i] + sp; return l; });
-    q.save(); q.translate(cx, cy); q.rotate(rot);
-    const each = (fn) => L.forEach((l) => { q.save(); q.translate(l.x, l.y); q.rotate(l.r); q.font = font; q.textAlign = 'center'; q.textBaseline = 'alphabetic'; q.lineJoin = 'round'; fn(l); q.restore(); });
-    each((l) => { q.fillStyle = 'rgba(10,2,24,.55)'; q.shadowColor = 'rgba(10,2,24,.6)'; q.shadowBlur = 18; q.shadowOffsetY = 10; q.fillText(l.c, 0, 6); });
-    const D = Math.round(size * 0.13);
-    each((l) => { q.lineWidth = size * 0.2; q.strokeStyle = '#1c0838'; for (let d = D; d >= 0; d -= 2) q.strokeText(l.c, 0, d + 2); });
-    each((l) => { q.fillStyle = side; q.strokeStyle = side; q.lineWidth = size * 0.06; for (let d = D; d > 0; d--) { q.fillText(l.c, 0, d); q.strokeText(l.c, 0, d); } });
-    each((l) => {
-      q.fillStyle = Art.LG(q, 0, -size * 0.78, 0, 0, face); q.fillText(l.c, 0, 0);
-      q.save(); q.beginPath(); q.rect(-size, -size, size * 2, size * 0.62); q.clip(); q.lineWidth = size * 0.035; q.strokeStyle = 'rgba(255,255,255,.55)'; q.strokeText(l.c, 0, 0); q.restore();
-      q.save(); q.beginPath(); q.ellipse(0, -size * 0.62, size * 0.7, size * 0.26, 0, 0, TAU); q.clip(); q.fillStyle = 'rgba(255,255,255,.38)'; q.fillText(l.c, 0, 0); q.restore();
+  /* ---------- logotipo ----------
+   * Se dibuja una sola vez en su propio lienzo (LOGO.w × LOGO.h, letra base de 64 px) con
+   * contorno doble, relieve, brillo, gotas de poción y sombrero de bruja; luego se reutiliza
+   * escalado en la portada, en Ajustes y en el icono de la pestaña. */
+  const LOGO = { w: 390, h: 262, y1: 124, size: 64 };
+  const LOGO_WORDS = [
+    { txt: 'POCIONES', dy: 0, k: 1, arc: 0.05, rot: -0.03,
+      face: [[0, '#fffdf0'], [0.38, '#ffe066'], [0.72, '#ffb020'], [1, '#e2700c']],
+      side: ['#c46a08', '#6e3202'], line: '#5a2a02', hat: 4 },
+    { txt: 'REVUELTAS', dy: 1.03, k: 0.9, arc: -0.03, rot: 0.02,
+      face: [[0, '#ffc4ec'], [0.28, '#ff6cc4'], [0.68, '#ea2a94'], [1, '#a80e74']],
+      side: ['#a01070', '#4e0436'], line: '#4a0434', drips: { 2: 1, 6: 0.8 } },
+  ];
+  function logoLayout(q, wd) {
+    const size = LOGO.size * wd.k;
+    q.font = `${size}px ${Art.FONT_T}`;
+    const chars = [...wd.txt], ws = chars.map((c) => q.measureText(c).width), sp = -1;
+    let x = -(ws.reduce((a, b) => a + b, 0) + sp * (chars.length - 1)) / 2;
+    const L = chars.map((c, i) => {
+      const t = (i + 0.5) / chars.length - 0.5;
+      const l = { c, i, w: ws[i], x: x + ws[i] / 2, y: t * t * wd.arc * size * 4 - (i % 2 ? size * 0.03 : 0), r: t * wd.arc * 1.4 + (i % 2 ? 0.035 : -0.035) };
+      x += ws[i] + sp; return l;
     });
+    return { size, L, cx: LOGO.w / 2, cy: LOGO.y1 + LOGO.size * wd.dy };
+  }
+  function dripPath(q, x, size, s) {
+    const n = size * 0.068 * s, r = size * 0.09 * s, len = size * 0.34 * s;
+    q.beginPath(); q.moveTo(x - size * 0.13 * s, -size * 0.1);
+    q.quadraticCurveTo(x - n, -size * 0.02, x - n, len - r * 1.6);
+    q.bezierCurveTo(x - n, len - r * 0.9, x - r, len - r * 0.8, x - r, len);
+    q.arc(x, len, r, Math.PI, 0, true);
+    q.bezierCurveTo(x + r, len - r * 0.8, x + n, len - r * 0.9, x + n, len - r * 1.6);
+    q.quadraticCurveTo(x + n, -size * 0.02, x + size * 0.13 * s, -size * 0.1); q.closePath();
+  }
+  /* Recorre las letras (y gotas) de una palabra con su transformación. */
+  function logoEach(q, wd, lay, fn, drips = true) {
+    q.save(); q.translate(lay.cx, lay.cy); q.rotate(wd.rot);
+    for (const l of lay.L) {
+      q.save(); q.translate(l.x, l.y); q.rotate(l.r);
+      q.font = `${lay.size}px ${Art.FONT_T}`; q.textAlign = 'center'; q.textBaseline = 'alphabetic'; q.lineJoin = 'round'; q.lineCap = 'round';
+      const d = drips && wd.drips && wd.drips[l.i];
+      fn((dy, mode) => {
+        if (mode !== 'fill') q.strokeText(l.c, 0, dy);
+        if (mode !== 'stroke') q.fillText(l.c, 0, dy);
+        if (d) { q.save(); q.translate(0, dy); dripPath(q, l.w * 0.08, lay.size, d); if (mode !== 'fill') q.stroke(); if (mode !== 'stroke') q.fill(); q.restore(); }
+      }, l);
+      q.restore();
+    }
     q.restore();
   }
-  function drawTitleLogo(q) {
-    const T = titleLay(), y = T.logoY, sz = T.logoS;
-    logoWord(q, 'POCIONES', W / 2, y, sz, [[0, '#fffbe0'], [0.45, '#ffd65a'], [1, '#e88a14']], '#8a4a06', 0.05, -0.03);
-    logoWord(q, 'REVUELTAS', W / 2, y + sz * 1.02, sz * 0.9, [[0, '#fff0fa'], [0.45, '#ff7fd0'], [1, '#c4168a']], '#7a0c58', -0.03, 0.02);
-    if (T.compact) return;
-    // cinta
+  function witchHat(q, x, y, s, rot) {
+    q.save(); q.translate(x, y); q.rotate(rot); q.lineJoin = 'round';
+    const cone = () => { q.beginPath(); q.moveTo(-17 * s, 0); q.quadraticCurveTo(-8 * s, -22 * s, 4 * s, -40 * s); q.quadraticCurveTo(10 * s, -47 * s, 22 * s, -44 * s); q.quadraticCurveTo(12 * s, -36 * s, 10 * s, -22 * s); q.quadraticCurveTo(12 * s, -8 * s, 17 * s, 0); q.closePath(); };
+    const brim = () => { q.beginPath(); q.ellipse(0, 0, 30 * s, 8 * s, 0, 0, TAU); };
+    q.fillStyle = 'rgba(10,2,24,.45)'; q.save(); q.translate(0, 5 * s); brim(); q.fill(); q.restore();
+    q.lineWidth = 7 * s; q.strokeStyle = '#1a0634'; brim(); q.stroke(); cone(); q.stroke();
+    brim(); q.fillStyle = Art.LG(q, 0, -8 * s, 0, 8 * s, [[0, '#8a46d0'], [1, '#3a1470']]); q.fill();
+    cone(); q.fillStyle = Art.LG(q, -16 * s, 0, 18 * s, -30 * s, [[0, '#3a1470'], [0.55, '#7a3ac4'], [1, '#a66ae8']]); q.fill();
+    q.save(); cone(); q.clip();
+    q.fillStyle = Art.LG(q, 0, -12 * s, 0, -2 * s, [[0, '#ffe680'], [1, '#e09a10']]); q.fillRect(-30 * s, -12 * s, 60 * s, 9 * s);
+    q.fillStyle = 'rgba(255,255,255,.22)'; q.beginPath(); q.ellipse(-4 * s, -24 * s, 3 * s, 12 * s, 0.35, 0, TAU); q.fill();
+    q.restore();
+    Art.sparkle(q, 1 * s, -7.5 * s, 4.2 * s, '#fffbe0');
+    q.restore();
+  }
+  function renderLogo(px) {
+    const c = document.createElement('canvas'); c.width = Math.ceil(LOGO.w * px); c.height = Math.ceil(LOGO.h * px);
+    const q = c.getContext('2d'); q.scale(px, px);
+    const f = document.createElement('canvas'); f.width = c.width; f.height = c.height;
+    const fq = f.getContext('2d'); fq.scale(px, px);
+    const lays = LOGO_WORDS.map((wd) => logoLayout(q, wd));
+    const all = (fn, drips) => LOGO_WORDS.forEach((wd, i) => logoEach(q, wd, lays[i], (sh, l) => fn(sh, l, wd, lays[i]), drips));
+    // sombra suave
+    all((sh) => { q.fillStyle = 'rgba(10,2,24,.5)'; q.strokeStyle = 'rgba(10,2,24,.5)'; q.lineWidth = 16; q.shadowColor = 'rgba(10,2,24,.7)'; q.shadowBlur = 20; q.shadowOffsetY = 12; sh(6); });
+    // contorno exterior claro (brillo de borde) y contorno oscuro grueso, con el relieve incluido
+    all((sh, l, wd, lay) => { const s = lay.size, D = Math.round(s * 0.14); q.lineWidth = s * 0.34; q.strokeStyle = 'rgba(255,236,190,.85)'; for (let d = D; d >= 0; d -= 2) sh(d + 2, 'stroke'); });
+    all((sh, l, wd, lay) => { const s = lay.size, D = Math.round(s * 0.14); q.lineWidth = s * 0.25; q.strokeStyle = '#1a0634'; for (let d = D; d >= 0; d -= 1.5) sh(d + 2, 'stroke'); });
+    // relieve con degradado
+    all((sh, l, wd, lay) => {
+      const s = lay.size, D = Math.round(s * 0.14);
+      q.fillStyle = Art.LG(q, 0, -s * 0.7, 0, D + s * 0.1, [[0, wd.side[0]], [1, wd.side[1]]]); q.strokeStyle = q.fillStyle; q.lineWidth = s * 0.07;
+      for (let d = D; d > 0; d--) sh(d);
+    });
+    all((sh, l, wd, lay) => { q.lineWidth = lay.size * 0.06; q.strokeStyle = wd.line; sh(0, 'stroke'); });
+    // cara: en otro lienzo para poder sombrear y abrillantar solo dentro de las letras
+    LOGO_WORDS.forEach((wd, i) => logoEach(fq, wd, lays[i], (sh) => { fq.fillStyle = Art.LG(fq, 0, -lays[i].size * 0.78, 0, lays[i].size * 0.32, wd.face); sh(0, 'fill'); }));
+    fq.globalCompositeOperation = 'source-atop';
+    lays.forEach((lay, i) => {
+      const wd = LOGO_WORDS[i], s = lay.size;
+      fq.save(); fq.translate(lay.cx, lay.cy); fq.rotate(wd.rot);
+      // banda de brillo curva en la mitad de arriba
+      fq.beginPath(); fq.moveTo(-220, -s * 1.1); fq.lineTo(220, -s * 1.1); fq.lineTo(220, -s * 0.6);
+      fq.bezierCurveTo(80, -s * 0.5, -80, -s * 0.68, -220, -s * 0.54); fq.closePath();
+      fq.fillStyle = Art.LG(fq, 0, -s * 0.8, 0, -s * 0.4, [[0, 'rgba(255,255,255,.42)'], [1, 'rgba(255,255,255,.04)']]); fq.fill();
+      // sombra interior abajo
+      fq.fillStyle = Art.LG(fq, 0, -s * 0.18, 0, s * 0.45, [[0, 'rgba(60,0,40,0)'], [1, 'rgba(60,0,40,.38)']]); fq.fillRect(-220, -s * 0.18, 440, s * 0.5);
+      fq.restore();
+    });
+    fq.globalCompositeOperation = 'source-over';
+    // gotas de poción brillantes
+    LOGO_WORDS.forEach((wd, i) => logoEach(fq, wd, lays[i], (sh, l) => {
+      const d = wd.drips && wd.drips[l.i]; if (!d) return;
+      const s = lays[i].size; fq.fillStyle = Art.LG(fq, 0, s * 0.05, 0, s * 0.45 * d, [[0, '#d01884'], [0.5, '#ff5cbc'], [1, '#ff9ad8']]);
+      fq.save(); fq.beginPath(); fq.rect(-s, s * 0.06, s * 2, s); fq.clip(); dripPath(fq, l.w * 0.08, s, d); fq.fill(); fq.restore();
+    }, false));
+    q.drawImage(f, 0, 0, LOGO.w, LOGO.h);
+    // bisel: filo de luz en la parte alta de cada letra
+    all((sh, l, wd, lay) => { const s = lay.size; q.save(); q.beginPath(); q.rect(-s, -s * 1.2, s * 2, s * 0.78); q.clip(); q.lineWidth = s * 0.04; q.strokeStyle = 'rgba(255,255,255,.75)'; q.font = `${s}px ${Art.FONT_T}`; q.strokeText(l.c, 0, -0.5); q.restore(); }, false);
+    // brillos en las gotas
+    LOGO_WORDS.forEach((wd, i) => logoEach(q, wd, lays[i], (sh, l) => {
+      const d = wd.drips && wd.drips[l.i]; if (!d) return;
+      const s = lays[i].size; q.fillStyle = 'rgba(255,255,255,.8)'; q.beginPath(); q.arc(l.w * 0.08 - s * 0.03 * d, s * 0.34 * d - s * 0.025, s * 0.026 * d, 0, TAU); q.fill();
+    }, false));
+    // sombrero sobre una «O»
+    const w0 = LOGO_WORDS[0], l0 = lays[0], o = l0.L[w0.hat];
+    q.save(); q.translate(l0.cx, l0.cy); q.rotate(w0.rot); q.translate(o.x, o.y); q.rotate(o.r);
+    witchHat(q, o.w * 0.06, -l0.size * 0.66, 1.1, 0.22);
+    q.restore();
+    // burbujas
+    [[34, 200, 6], [20, 178, 3.5], [360, 150, 5], [372, 170, 3]].forEach(([x, y, r]) => {
+      q.fillStyle = Art.RG(q, x - r * 0.3, y - r * 0.3, 0, r, [[0, 'rgba(255,240,255,.9)'], [0.6, 'rgba(255,150,220,.45)'], [1, 'rgba(255,150,220,.15)']]);
+      q.beginPath(); q.arc(x, y, r, 0, TAU); q.fill(); q.lineWidth = 1.2; q.strokeStyle = 'rgba(255,255,255,.7)'; q.stroke();
+      q.fillStyle = '#fff'; q.beginPath(); q.arc(x - r * 0.35, y - r * 0.35, r * 0.25, 0, TAU); q.fill();
+    });
+    return c;
+  }
+  let logoCache = null;
+  function logoCanvas() {
+    const px = Math.min(4, Math.max(2, scale * 1.15));
+    if (!logoCache || logoCache._px !== px) { logoCache = renderLogo(px); logoCache._px = px; }
+    return logoCache;
+  }
+  /* Dibuja el logotipo con la línea base de «POCIONES» en (cx, y) y letra de tamaño sz.
+   * shine (0..1): destello que cruza las letras. */
+  let shineCv = null;
+  function drawLogo(q, cx, y, sz, shine = -1) {
+    const k = sz / LOGO.size, c = logoCanvas();
+    const x0 = cx - LOGO.w / 2 * k, y0 = y - LOGO.y1 * k, w = LOGO.w * k, h = LOGO.h * k;
+    q.save(); q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'high';
+    q.drawImage(c, x0, y0, w, h);
+    if (shine >= 0 && shine <= 1) {
+      if (!shineCv || shineCv.width !== c.width || shineCv.height !== c.height) { shineCv = document.createElement('canvas'); shineCv.width = c.width; shineCv.height = c.height; }
+      const s = shineCv.getContext('2d'), cw = c.width, ch = c.height;
+      s.globalCompositeOperation = 'source-over'; s.clearRect(0, 0, cw, ch); s.drawImage(c, 0, 0);
+      s.globalCompositeOperation = 'source-atop';
+      const bx = -cw * 0.3 + shine * cw * 1.6;
+      const gr = s.createLinearGradient(bx - cw * 0.12, 0, bx + cw * 0.12, ch * 0.4);
+      gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      s.fillStyle = gr; s.fillRect(0, 0, cw, ch);
+      q.drawImage(shineCv, x0, y0, w, h);
+    }
+    q.restore();
+  }
+  /* Cinta «El taller mágico de la bruja» con pliegues, ribete dorado y estrellas. */
+  function drawTitleRibbon(q) {
     const txt = 'El taller mágico de la bruja', ry = 250, h = 34;
     q.font = `900 14.5px ${Art.FONT_B}`;
-    const w = Math.min(300, q.measureText(txt).width + 60), x = W / 2 - w / 2;
-    q.fillStyle = '#4e0a36';
-    [-1, 1].forEach((sd) => { const ex = sd < 0 ? x - 18 : x + w + 18, ix = sd < 0 ? x + 6 : x + w - 6; q.beginPath(); q.moveTo(ix, ry + 6); q.lineTo(ex, ry + 6); q.lineTo(ex + (sd < 0 ? 10 : -10), ry + h / 2 + 6); q.lineTo(ex, ry + h + 6); q.lineTo(ix, ry + h + 6); q.fill(); });
-    q.fillStyle = Art.LG(q, 0, ry, 0, ry + h, [[0, '#c0418a'], [1, '#8a1e62']]);
-    q.beginPath(); q.moveTo(x, ry); q.quadraticCurveTo(W / 2, ry - 8, x + w, ry); q.lineTo(x + w, ry + h); q.quadraticCurveTo(W / 2, ry + h - 8, x, ry + h); q.closePath(); q.fill();
-    q.lineWidth = 2; q.strokeStyle = 'rgba(255,255,255,.35)'; q.stroke();
-    Art.text(q, txt, W / 2, ry + h / 2 + 4.5, 14.5, '#fff', { font: 'body', weight: 900, stroke: '#4e0a36', sw: 3 });
+    const w = Math.min(292, q.measureText(txt).width + 54), x = W / 2 - w / 2, sag = 7;
+    // colas plegadas por detrás
+    [-1, 1].forEach((sd) => {
+      const ix = sd < 0 ? x + 4 : x + w - 4, ox = ix + sd * 46, ty = ry + 9;
+      q.beginPath(); q.moveTo(ix, ty); q.lineTo(ox, ty + 1); q.lineTo(ox - sd * 11, ty + h / 2); q.lineTo(ox, ty + h - 1); q.lineTo(ix, ty + h); q.closePath();
+      q.fillStyle = Art.LG(q, 0, ty, 0, ty + h, [[0, '#a02a72'], [1, '#5e0a44']]); q.fill(); q.lineWidth = 3; q.strokeStyle = '#2a0420'; q.stroke();
+      q.beginPath(); q.moveTo(ix, ty + h); q.lineTo(ix + sd * 18, ry + h); q.lineTo(ix + sd * 18, ty + h); q.closePath(); q.fillStyle = '#3a0428'; q.fill();
+    });
+    const band = () => { q.beginPath(); q.moveTo(x, ry); q.quadraticCurveTo(W / 2, ry - sag, x + w, ry); q.lineTo(x + w, ry + h); q.quadraticCurveTo(W / 2, ry + h - sag, x, ry + h); q.closePath(); };
+    q.save(); q.shadowColor = 'rgba(20,0,20,.5)'; q.shadowBlur = 10; q.shadowOffsetY = 4; band(); q.fillStyle = '#7a1458'; q.fill(); q.restore();
+    band(); q.fillStyle = Art.LG(q, 0, ry - sag, 0, ry + h, [[0, '#e86ab0'], [0.5, '#c0378a'], [1, '#86145e']]); q.fill();
+    q.lineWidth = 3; q.strokeStyle = '#2a0420'; q.stroke();
+    // ribetes dorados
+    q.save(); band(); q.clip(); q.lineWidth = 1.6; q.strokeStyle = 'rgba(255,214,110,.95)';
+    [4, h - 4].forEach((o) => { q.beginPath(); q.moveTo(x, ry + o); q.quadraticCurveTo(W / 2, ry + o - sag, x + w, ry + o); q.stroke(); });
+    q.fillStyle = 'rgba(255,255,255,.16)'; q.beginPath(); q.moveTo(x, ry); q.quadraticCurveTo(W / 2, ry - sag, x + w, ry); q.lineTo(x + w, ry + h * 0.42); q.quadraticCurveTo(W / 2, ry + h * 0.42 - sag, x, ry + h * 0.42); q.fill();
+    q.restore();
+    Art.text(q, txt, W / 2, ry + h / 2 + 1.5, 14.5, '#fff', { font: 'body', weight: 900, stroke: '#4e0a36', sw: 3.5, shadow: 'rgba(40,0,30,.55)' });
+    Art.sparkle(q, x + 14, ry + h / 2 - 2, 4.5, '#ffe9a0'); Art.sparkle(q, x + w - 14, ry + h / 2 - 2, 4.5, '#ffe9a0');
+  }
+  function drawTitleLogo(q) {
+    const T = titleLay();
+    if (!T.compact) drawTitleRibbon(q);
   }
 
   /* ---------- partículas ---------- */
@@ -750,6 +894,7 @@
     g.restore();
     cachedBg('titleVig', drawTitleVignette);
     cachedBg('titleLogo', drawTitleLogo);
+    { const ph = (now % 6) / 1.1; drawLogo(g, W / 2, T.logoY, T.logoS, ph <= 1 ? ph : -1); }
     Art.sparkle(g, W / 2 - 150, T.logoY - 46 * T.logoS / 64, 10 + Math.sin(now * 3) * 2.5, '#fff6c0');
     Art.sparkle(g, W / 2 + 152, T.logoY + T.logoS * 0.95, 7 + Math.cos(now * 3) * 2, '#fff');
     titleUI();
@@ -1257,9 +1402,8 @@
     }
     const pr = btn('reset', W / 2 - 90, y + 330, 180, 40, () => { Snd.play('click'); m.confirm = true; });
     Art.text(g, 'Borrar progreso', W / 2, y + 356 + (pr ? 1 : 0), 15, '#ff9fb0', { font: 'body', weight: 800 });
-    g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(70, y + h - 64, W - 140, 1);
-    Art.text(g, 'Pociones Revueltas', W / 2, y + h - 34, 17, Art.LG(g, 0, y + h - 50, 0, y + h - 34, [[0, '#ffe9a3'], [1, '#ff8fd0']]), { stroke: '#2a0f4a', sw: 4 });
-    Art.text(g, 'versión 1.1', W / 2, y + h - 16, 11.5, '#8f7fb0', { font: 'body', weight: 800 });
+    drawLogo(g, W / 2, y + h - 46, 15);
+    Art.text(g, 'versión 1.2', W / 2, y + h - 11, 11.5, '#8f7fb0', { font: 'body', weight: 800 });
   }
 
   /* ---------- dificultad y estrategia ---------- */
@@ -1603,6 +1747,29 @@
       toast('Progreso sincronizado');
     },
   });
+  /* Icono de la pestaña y de la pantalla de inicio del móvil: una «P» dorada con sombrero de bruja. */
+  function appIcon(px) {
+    const c = document.createElement('canvas'); c.width = c.height = px;
+    const q = c.getContext('2d'); q.scale(px / 180, px / 180);
+    Art.rr(q, 0, 0, 180, 180, 40); q.fillStyle = Art.LG(q, 0, 0, 0, 180, [[0, '#7a2ac0'], [1, '#2a0b52']]); q.fill();
+    q.fillStyle = Art.RG(q, 90, 110, 10, 100, [[0, 'rgba(255,110,200,.55)'], [1, 'rgba(255,110,200,0)']]); q.fillRect(0, 0, 180, 180);
+    q.font = `128px ${Art.FONT_T}`; q.textAlign = 'center'; q.lineJoin = 'round';
+    const by = 158, D = 12;
+    q.lineWidth = 30; q.strokeStyle = '#1a0634'; for (let d = D; d >= 0; d -= 2) q.strokeText('P', 86, by + d);
+    q.fillStyle = q.strokeStyle = Art.LG(q, 0, 60, 0, by + D, [[0, '#c46a08'], [1, '#6e3202']]); q.lineWidth = 8;
+    for (let d = D; d > 0; d--) { q.fillText('P', 86, by + d); q.strokeText('P', 86, by + d); }
+    q.fillStyle = Art.LG(q, 0, by - 100, 0, by + 10, [[0, '#fffdf0'], [0.38, '#ffe066'], [0.72, '#ffb020'], [1, '#e2700c']]); q.fillText('P', 86, by);
+    q.save(); q.beginPath(); q.rect(0, 0, 180, by - 62); q.clip(); q.fillStyle = 'rgba(255,255,255,.35)'; q.fillText('P', 86, by); q.restore();
+    witchHat(q, 104, 56, 1.25, 0.28);
+    return c.toDataURL('image/png');
+  }
+  function setIcons() {
+    try {
+      [['icon', 64], ['apple-touch-icon', 180]].forEach(([rel, n]) => {
+        const l = document.createElement('link'); l.rel = rel; if (rel === 'icon') l.type = 'image/png'; l.sizes = `${n}x${n}`; l.href = appIcon(n); document.head.appendChild(l);
+      });
+    } catch (e) { /* el icono es solo decoración */ }
+  }
   const ready = document.fonts && document.fonts.load ? Promise.race([
     Promise.all([document.fonts.load("40px 'Lilita One'"), document.fonts.load("900 20px Nunito"), document.fonts.load("700 20px Nunito")]),
     new Promise((r) => setTimeout(r, 2500)),
@@ -1610,6 +1777,8 @@
   ready.catch(() => {}).then(() => {
     Art.setScale(-1); Art.setScale(scale); bgCache.clear();
     document.body.classList.add('ready');
+    setIcons();
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { logoCache = null; bgCache.clear(); });
     requestAnimationFrame((t) => { last = t; frame(t); });
     // Prepara los modelos 3D en segundo plano, uno por fotograma, para que el juego no se trabe al verlos.
     const M = PR.Modelos;

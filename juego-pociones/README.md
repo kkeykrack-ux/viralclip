@@ -23,6 +23,12 @@ Juego de combinar tres fichas iguales ambientado en el taller de una bruja. Se j
 |---|---|
 | ![Mapa](capturas/2-mapa.png) | ![Partida](capturas/4-partida.png) |
 
+## Logotipo e icono
+
+- El logotipo se dibuja una sola vez a alta resolución (contorno doble, relieve con degradado, brillo, gotas de poción y sombrero de bruja) y se reutiliza escalado: en la portada, con un destello que lo cruza cada 6 segundos, y en pequeño al pie de Ajustes.
+- El icono de la pestaña y de la pantalla de inicio del móvil (una «P» dorada con sombrero) se genera al arrancar, sin archivos aparte.
+- Comparación antes y ahora: `bocetos/logo-v1.2.png`.
+
 ## Gráficos 3D
 
 Todos los objetos del juego (las seis fichas, las fichas rayadas, el frasco explosivo, el orbe, el gato, las piedras y el caldero) son **modelos 3D**. `js/modelos.js` los describe con funciones de distancia y los dibuja con trazado de rayos en WebGL: luz principal con sombras suaves, oclusión ambiental, brillos, reflejos del entorno, metal para la moneda y cristal con refracción para el frasco y el orbe. Cada modelo se dibuja una sola vez al empezar y se reutiliza como imagen, así que el juego va igual de fluido. Si el navegador no tiene WebGL, se usan los dibujos vectoriales de `js/art.js`.
