@@ -5,7 +5,7 @@ import path from 'node:path';
 import { probe, thumbnail, audioEnergy, momentsFromAudio, buildAss, renderClip, remuxFile } from './media.js';
 import { transcribe, selectMoments, NotConfiguredError, friendlyAiError } from './ai.js';
 import { PLANS, userPlan } from './plans.js';
-import { analyzeFraming, planFraming } from './framing.js';
+import { analyzeFraming, planFraming, framingSummary } from './framing.js';
 import { CLIP_LENGTHS, projectSettings } from './settings.js';
 import { ytDownload, ytRecordLive, ytLiveSource, startLiveRecording, youtubeId } from './youtube.js';
 import { newId } from './util.js';
@@ -463,17 +463,20 @@ export class JobQueue {
         fs.writeFileSync(ass, buildAss(words, c.start_sec, c.end_sec, W, H, { style: c.caption_style, position: c.caption_pos }));
         assFile = ass;
       }
-      let track = null;
+      let track = null, note = null;
       if (c.layout === 'track') {
-        set('rendering', 'Buscando a las personas…');
+        set('rendering', 'Buscando a quien habla…');
         try {
           const a = await analyzeFraming({ input: p.video_path, start: c.start_sec, end: c.end_sec, width: info.width, height: info.height,
-            onProgress: (f) => set('rendering', `Buscando a las personas… ${Math.floor(f * 100)}%`) });
+            onProgress: (f) => set('rendering', `Buscando a quien habla… ${Math.floor(f * 100)}%`) });
           track = planFraming({ ...a, dur: c.end_sec - c.start_sec, srcW: info.width, srcH: info.height });
+          note = framingSummary(a, track);
         } catch (e) {
-          console.warn(`[encuadre] no se pudo seguir a la persona, se usa plano completo: ${e.message}`);
+          console.warn(`[encuadre] no se pudo analizar el encuadre, se usa el centro: ${e.message}`);
+          note = `No se pudo analizar el encuadre (${String(e.message).slice(0, 160)}); se usó el centro del video.`;
         }
       }
+      db.prepare('UPDATE clips SET framing_note=? WHERE id=?').run(note, clipId);
       await renderClip({ input: p.video_path, out, start: c.start_sec, end: c.end_sec, resolution: plan.resolution,
         layout: c.layout, track, assFile, watermark: plan.watermark, hasAudio: info.hasAudio,
         onProgress: (pct) => set('rendering', `Generando clip vertical… ${pct}%`) });

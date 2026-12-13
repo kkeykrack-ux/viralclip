@@ -246,7 +246,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   });
   const clipOut = (c) => ({
     id: c.id, projectId: c.project_id, title: c.title, reason: c.reason, score: c.score, start: c.start_sec, end: c.end_sec,
-    source: c.source, status: c.status, statusDetail: c.status_detail, layout: c.layout, subtitles: Boolean(c.subtitles),
+    source: c.source, status: c.status, statusDetail: c.status_detail, layout: c.layout, subtitles: Boolean(c.subtitles), framingNote: c.framing_note || null,
     captionStyle: c.caption_style, captionPos: c.caption_pos, postCopy: c.post_copy ? JSON.parse(c.post_copy) : null,
     ai: c.ai_meta ? JSON.parse(c.ai_meta) : null,
     createdAt: c.created_at, renderedAt: c.rendered_at, file: c.status === 'done' ? `/api/clips/${c.id}/file` : null,

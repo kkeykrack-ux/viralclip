@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeVideo } from './helpers.js';
 import { planFraming, trackExpr, analyzeFraming } from '../src/framing.js';
-import { renderClip, probe } from '../src/media.js';
+import { renderClip, probe, run } from '../src/media.js';
+import { fileURLToPath } from 'node:url';
 
 const face = (cx, w = 0.08) => ({ cx, w, h: w * 1.6, score: 0.9 });
 const at = (t, ...faces) => ({ t, faces });
@@ -69,4 +70,18 @@ test('sin caras: sigue la zona con movimiento si está clara; si todo se mueve, 
   assert.ok(plan.scenes[0].keys[0][1] > 0.7);
   const all = [0.5, 1.5, 2.5, 3.5].map((t) => ({ t, faces: [], motion: bins(0, 32) }));
   assert.deepEqual(planFraming({ samples: all, cuts: [], dur: 4, srcW: 1920, srcH: 1080 }).scenes[0].keys, [[0, 0.5]]);
+});
+
+test('detector de personas: encuentra a cada persona (sin depender solo de la cara) y encuadra a quien habla', async () => {
+  const demo = path.join(path.dirname(fileURLToPath(import.meta.resolve('@vladmandic/face-api/package.json'))), 'demo', 'sample2.jpg');
+  const out = path.join(os.tmpdir(), 'vc-speaker-scene.mp4');
+  // Dos grupos de 3 personas; solo una (a la derecha) mueve la boca. Ligero movimiento de todos.
+  await run('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x777766:s=1920x1080:r=30:d=6', '-loop', '1', '-i', demo, '-filter_complex',
+    "[1]scale=940:-2,split[g1][g2];[g2]hflip[g2f];[0][g1]overlay=x='10+3*sin(2*PI*t*0.6)':y=200[a];[a][g2f]overlay=x='970+3*sin(2*PI*t*0.8)':y=220[b];" +
+    "[b]drawbox=x='970+3*sin(2*PI*t*0.8)+940-215':y=220+158:w=48:h=20:color=black@0.9:t=fill:enable='lt(mod(t,0.4),0.2)'[v]",
+    '-map', '[v]', '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', out]);
+  const a = await analyzeFraming({ input: out, start: 0, end: 6, width: 1920, height: 1080 });
+  assert.ok(Math.max(...a.samples.map((s) => s.faces.length)) >= 5, 'encuentra a casi todas las personas');
+  const plan = planFraming({ ...a, dur: 6, srcW: 1920, srcH: 1080 });
+  assert.ok(plan.scenes[0].keys.every(([, x]) => x > 0.75), `encuadra a quien habla: ${JSON.stringify(plan.scenes[0].keys)}`);
 });

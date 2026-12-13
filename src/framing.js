@@ -25,9 +25,16 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 function people(sc) {
   const tracks = [];
   for (const s of sc) {
+    const taken = new Set();
     for (const f of s.faces) {
-      const tr = tracks.find((t) => s.t - t.lastT < 3 && Math.abs(t.cx - f.cx) < Math.max(0.05, f.w) && Math.abs((t.cy ?? 0) - (f.cy ?? 0)) < Math.max(0.08, f.h));
-      if (tr) { tr.items.push({ t: s.t, f }); tr.cx = f.cx; tr.cy = f.cy; tr.lastT = s.t; } else tracks.push({ cx: f.cx, cy: f.cy, lastT: s.t, items: [{ t: s.t, f }] });
+      // La persona más cercana que no se haya asignado ya en este instante (dos personas juntas no se mezclan).
+      let tr = null, best = Infinity;
+      for (const t of tracks) {
+        if (taken.has(t) || s.t - t.lastT >= 3) continue;
+        const dx = Math.abs(t.cx - f.cx), dy = Math.abs((t.cy ?? 0) - (f.cy ?? 0));
+        if (dx < Math.max(0.03, f.w * 0.6) && dy < Math.max(0.08, f.h) && dx < best) { best = dx; tr = t; }
+      }
+      if (tr) { taken.add(tr); tr.items.push({ t: s.t, f }); tr.cx = f.cx; tr.cy = f.cy; tr.lastT = s.t; } else tracks.push({ cx: f.cx, cy: f.cy, lastT: s.t, items: [{ t: s.t, f }] });
     }
   }
   return tracks.filter((t) => {
@@ -62,7 +69,12 @@ function target(faces, cam, win) {
   const left = Math.min(...main.map((f) => f.cx - f.w / 2)), right = Math.max(...main.map((f) => f.cx + f.w / 2));
   if (right - left <= win * 0.9) return (left + right) / 2;
   const byTalk = [...main].sort((a, b) => b.talkS - a.talkS);
-  if (byTalk.length > 1 && byTalk[0].talkS > 3 && byTalk[0].talkS > 1.4 * byTalk[1].talkS) return byTalk[0].cx;
+  if (byTalk.length > 1 && byTalk[0].talkS > 3 && byTalk[0].talkS > 1.15 * byTalk[1].talkS) {
+    // Sin saltos: si la persona que ya está en cámara habla casi tanto, se queda en ella.
+    const cur = cam === null || cam === undefined ? null : main.reduce((a, f) => (Math.abs(f.cx - cam) < Math.abs(a.cx - cam) ? f : a));
+    if (cur && cur !== byTalk[0] && Math.abs(cur.cx - cam) < win / 2 && cur.talkS * 1.3 >= byTalk[0].talkS) return cur.cx;
+    return byTalk[0].cx;
+  }
   const best = main.reduce((a, f) => {
     const s = f.w * f.h * (1 - 0.5 * Math.min(1, Math.abs(f.cx - (cam ?? f.cx))));
     return s > a.s ? { s, cx: f.cx } : a;
@@ -156,4 +168,15 @@ export function trackExpr(scenes) {
     }
   }
   return segs.reverse().reduce((acc, s) => (acc === null ? s.v : `if(lt(t,${s.t1}),${s.v},${acc})`), null) ?? '0.5';
+}
+
+// Resumen para el usuario de lo que hizo el encuadre en un clip.
+export function framingSummary(a, plan) {
+  const counts = (a?.samples || []).map((s) => s.faces.length);
+  const most = counts.length ? Math.max(...counts) : 0;
+  if (!plan) return 'Video ya vertical: se usa a pantalla completa.';
+  const moves = plan.scenes.reduce((n, s) => n + Math.max(0, s.keys.length - 1) / 2, 0);
+  const centered = plan.scenes.every((s) => s.keys.length === 1 && s.keys[0][1] === 0.5);
+  if (!most) return centered ? 'No se encontraron personas en este clip: se usó el centro del video.' : 'No se ven personas: la cámara sigue la zona con movimiento.';
+  return `${most === 1 ? '1 persona detectada' : `Hasta ${most} personas detectadas`}: la cámara encuadra a quien habla${moves ? ` (${Math.round(moves)} ${Math.round(moves) === 1 ? 'cambio' : 'cambios'} de plano)` : ''}.`;
 }
