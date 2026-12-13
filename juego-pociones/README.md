@@ -63,3 +63,11 @@ node juego-pociones/tests/e2e.cjs
 ```
 
 Abre el juego en Chromium con cuatro tamaños de pantalla (móvil, móvil pequeño, tableta y ordenador), lo recorre con toques simulados (portada, mapa, partida, potenciador, pausa, victoria, derrota, tienda y ajustes) y falla si aparece cualquier error en la consola. Las capturas se guardan en `tests/capturas/`. Necesita Playwright.
+
+## Versión de un solo archivo
+
+```bash
+node juego-pociones/build.cjs
+```
+
+Genera `dist/index.html`, con fuentes y código incluidos dentro. Se abre con doble clic, sin servidor.
