@@ -61,6 +61,7 @@
       stars: Object.assign({}, a.stars), best: Object.assign({}, a.best),
       coins: newer.coins, boosters: Object.assign({}, newer.boosters),
       giftDay: newer.giftDay, giftStreak: newer.giftStreak,
+      lives: newer.lives, livesT: newer.livesT,
       t: Math.max(a.t || 0, b.t || 0),
     });
     for (const [k, v] of Object.entries(b.stars || {})) out.stars[k] = Math.max(out.stars[k] || 0, v);

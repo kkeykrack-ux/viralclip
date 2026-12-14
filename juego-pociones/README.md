@@ -42,6 +42,14 @@ En **Ajustes › Cuenta y progreso** hay dos formas de no perder nada al cambiar
 
 Fuera de Claude (por ejemplo, en un hosting propio) la nube no está disponible y el juego lo indica. Para tener cuentas propias con usuario y contraseña haría falta un servidor como Firebase o Supabase.
 
+## Vidas
+
+- El jugador tiene **5 vidas**. Pierde una cuando no supera un nivel (al pulsar Reintentar o Mapa) o cuando reinicia o sale de un nivel en el que ya ha jugado.
+- Cada **5 minutos** se recupera una vida, hasta volver a 5, aunque el juego esté cerrado.
+- Con 0 vidas no se puede empezar un nivel: se abre la ventana de vidas con la cuenta atrás y la opción de rellenarlas por 150 monedas.
+- Las vidas se ven arriba en el mapa (corazón, número y tiempo para la siguiente) y en la ventana de cada nivel.
+- `node juego-pociones/tests/vidas.cjs` comprueba todo el recorrido.
+
 ## Dificultad y estrategia
 
 - Cada nivel tiene los movimientos justos: hay que jugar con cabeza para ganar y es posible perder.
@@ -96,6 +104,7 @@ Abre el juego en Chromium con cuatro tamaños de pantalla (móvil, móvil peque�
 
 ```bash
 node juego-pociones/tests/cuenta.cjs
+node juego-pociones/tests/vidas.cjs
 node juego-pociones/tests/ventanas.cjs /tmp/ventanas
 node juego-pociones/tests/aleatorio.cjs 1 600
 ```
