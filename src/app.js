@@ -19,7 +19,7 @@ import { freeDiskMB } from './backup.js';
 import { run } from './media.js';
 import { writePostCopy, NotConfiguredError, friendlyAiError } from './ai.js';
 import { LAYOUTS, CLIP_LENGTHS, parseSettings, projectSettings } from './settings.js';
-import { LIVE_CHUNK_MINUTES, LIVE_MINUTES, youtubeId, youtubeUrl, ytAvailable, ytInfo } from './youtube.js';
+import { LIVE_MINUTES, youtubeId, sourceLink, publicHost, ytAvailable, ytInfo } from './youtube.js';
 import crypto from 'node:crypto';
 import { Social, SocialError, NETWORKS, PROVIDERS } from './social.js';
 
@@ -84,7 +84,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
       plans: { free: PLANS.free, pro: PLANS.pro }, billing: BILLING,
       mail: Boolean(mailer), legal: cfg.legal,
       captionStyles: Object.fromEntries(Object.entries(CAPTION_STYLES).map(([k, v]) => [k, v.label])),
-      liveMinutes: LIVE_MINUTES, liveChunkMinutes: LIVE_CHUNK_MINUTES,
+      liveMinutes: LIVE_MINUTES,
       clipLengths: Object.fromEntries(Object.entries(CLIP_LENGTHS).map(([k, v]) => [k, v.label])),
     });
   }));
@@ -243,7 +243,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     id: p.id, title: p.title, originalName: p.original_name, duration: p.duration, width: p.width, height: p.height,
     sizeBytes: p.size_bytes, status: p.status, statusDetail: p.status_detail, detectionMethod: p.detection_method,
     hasTranscript: Boolean(p.transcript_json && JSON.parse(p.transcript_json).words?.length), language: p.language,
-    createdAt: p.created_at, settings: projectSettings(p), sourceUrl: p.source_url || null, live: Boolean(p.live_sec),
+    createdAt: p.created_at, settings: projectSettings(p), sourceUrl: p.source_url || null, sourceSite: p.source_url ? sourceLink(p.source_url)?.site || 'Enlace' : null, live: Boolean(p.live_sec),
     liveMode: p.live_mode ? 'stream' : p.live_sec ? 'block' : null, liveChunk: p.live_chunk || null, liveStopping: Boolean(p.live_stop),
     thumb: p.thumb_path ? `/api/projects/${p.id}/thumb` : youtubeId(p.source_url) ? `https://i.ytimg.com/vi/${youtubeId(p.source_url)}/hqdefault.jpg` : null,
   });
@@ -348,11 +348,12 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   // ---------- Videos desde YouTube ----------
   const ytLimit = rateLimit({ windowMs: 60e3, max: 20 });
   const ytCheck = async (req, plan) => {
-    const id = youtubeId(req.body?.url);
-    if (!id) fail(400, 'Pega un enlace de YouTube válido (youtube.com/watch?v=… o youtu.be/…).');
-    if (!(await ytAvailable(cfg))) fail(501, 'Los enlaces de YouTube no están activados en este servidor (falta instalar yt-dlp).');
+    const link = sourceLink(req.body?.url);
+    if (!link) fail(400, 'Pega un enlace válido de un video (YouTube, TikTok, Facebook, Instagram, Twitch, Kick, X…).');
+    if (!(await ytAvailable(cfg))) fail(501, 'Los enlaces de video no están activados en este servidor (falta instalar yt-dlp).');
+    if (!link.youtubeId && !(await publicHost(link.url))) fail(400, 'No se puede abrir ese enlace: no lleva a una web pública.');
     let info;
-    try { info = await ytInfo(cfg, id); } catch (e) { fail(400, `No se pudo abrir el video: ${e.message}`); }
+    try { info = await ytInfo(cfg, link.url); } catch (e) { fail(400, `No se pudo abrir el video: ${e.message}`); }
     if (info.live) return info; // directo en curso: se graba el tiempo que elija el usuario
     if (!info.duration) fail(400, 'No se pudo saber la duración del video.');
     if (info.duration > plan.maxDurationSec) {
@@ -367,12 +368,11 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     if (rejectNewVideo(req, res) !== false) return;
     const plan = userPlan(req.user);
     const info = await ytCheck(req, plan);
-    let liveSec = null, liveChunk = null;
+    let liveSec = null, stream = false;
     if (info.live && req.body?.liveMode === 'stream') {
-      // Clips en vivo: se graba hasta que termine el directo (máximo, lo que permite el plan) y se analiza por tramos.
-      const ch = Number(req.body?.liveChunk);
-      if (!LIVE_CHUNK_MINUTES.includes(ch)) fail(400, 'Elige cada cuántos minutos quieres clips nuevos.');
-      liveChunk = ch * 60;
+      // Clips en vivo: se graba hasta que termine el directo (máximo, lo que permite el plan) y los momentos
+      // épicos se detectan al instante, en cuanto ocurren.
+      stream = true;
       liveSec = plan.maxDurationSec;
       info.duration = 0;
     } else if (info.live) {
@@ -385,14 +385,14 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     const id = newId();
     db.transaction(() => {
       db.prepare(`INSERT INTO projects (id, user_id, title, original_name, video_path, thumb_path, duration, width, height, size_bytes, status, status_detail, created_at, settings, source_url, live_sec, live_mode, live_chunk)
-                  VALUES (?,?,?,?, '', NULL, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, req.user.id, info.title, info.title, info.duration, liveChunk ? 'live' : 'queued',
-          liveChunk ? 'Conectando con el directo…' : liveSec ? 'Grabando el directo…' : 'Descargando de YouTube…', Date.now(),
-          JSON.stringify(parseSettings(liveSec ? { ...req.body, from: '', to: '' } : req.body || {}, info.duration || Infinity)), youtubeUrl(info.id), liveSec, liveChunk ? 1 : null, liveChunk);
+                  VALUES (?,?,?,?, '', NULL, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, NULL)`)
+        .run(id, req.user.id, info.title, info.title, info.duration, stream ? 'live' : 'queued',
+          stream ? 'Conectando con el directo…' : liveSec ? 'Grabando el directo…' : `Descargando de ${info.site}…`, Date.now(),
+          JSON.stringify(parseSettings(liveSec ? { ...req.body, from: '', to: '' } : req.body || {}, info.duration || Infinity)), info.url, liveSec, stream ? 1 : null);
       db.prepare(`INSERT INTO usage (user_id, month_start, videos) VALUES (?,?,1)
                   ON CONFLICT(user_id, month_start) DO UPDATE SET videos = videos + 1`).run(req.user.id, monthStart());
     })();
-    queue.push(liveChunk ? 'live' : 'download', id);
+    queue.push(stream ? 'live' : 'download', id);
     res.status(201).json({ project: projectOut(q.project.get(id, req.user.id), req.user) });
   }));
   app.post('/api/projects/:id/live/stop', requireUser, (req, res) => {

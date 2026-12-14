@@ -102,7 +102,7 @@ const ICONS = {
   upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>',
 };
 const icon = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
-const YT_ICON = '<svg class="yt" viewBox="0 0 24 24" aria-hidden="true"><path d="M23 7.2s-.2-1.6-1-2.3c-.9-1-2-1-2.5-1C16.2 3.6 12 3.6 12 3.6s-4.2 0-7.5.3c-.5.1-1.6.1-2.5 1-.8.7-1 2.3-1 2.3S.8 9.1.8 11v1.8c0 1.9.2 3.8.2 3.8s.2 1.6 1 2.3c.9 1 2.2.9 2.7 1 2 .2 7.3.2 7.3.2s4.2 0 7.5-.3c.5-.1 1.6-.1 2.5-1 .8-.7 1-2.3 1-2.3s.2-1.9.2-3.8V11c0-1.9-.2-3.8-.2-3.8zM9.7 14.8V8.6l5.9 3.1z"/></svg>';
+const YT_ICON = '<svg class="yt" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>';
 
 function renderSide() {
   const side = $('#side');
@@ -412,12 +412,12 @@ async function viewDashboard() {
     <h2>Hola, ${esc(user.name.split(' ')[0])} 👋</h2>
     <p class="muted">Convierte un video largo en clips virales listos para TikTok, Reels y Shorts.</p>
     <form class="newrow" id="ytform" novalidate>
-      <label class="linkbox${yt ? '' : ' off'}">${YT_ICON}<input id="yturl" type="url" inputmode="url" placeholder="Pega un enlace de YouTube" aria-label="Enlace de YouTube" ${yt && ok ? '' : 'disabled'}></label>
+      <label class="linkbox${yt ? '' : ' off'}">${YT_ICON}<input id="yturl" type="url" inputmode="url" placeholder="Pega un enlace: YouTube, TikTok, Facebook, Instagram, Twitch, Kick…" aria-label="Enlace del video o del directo" ${yt && ok ? '' : 'disabled'}></label>
       <button type="button" class="btn${ok ? '' : ' locked'}" id="drop">${icon('upload')}Subir archivo</button>
       <button class="btn primary" id="ytgo" ${yt && ok ? '' : 'disabled'}>Obtener clips</button>
       <input id="file" type="file" accept="video/*" hidden>
     </form>
-    ${yt ? '' : '<p class="small muted" style="margin:8px 0 0">Para usar enlaces de YouTube hay que instalar <b>yt-dlp</b> en el servidor (ver README). Mientras tanto, sube el archivo.</p>'}
+    ${yt ? '' : '<p class="small muted" style="margin:8px 0 0">Para usar enlaces de video hay que instalar <b>yt-dlp</b> en el servidor (ver README). Mientras tanto, sube el archivo.</p>'}
     <p class="small" id="yterr" role="alert" style="margin:6px 0 0"></p>
     <div class="presets">${PRESETS.map(([name, ico], i) => `<button type="button" class="preset" data-preset="${i}" aria-pressed="false"><span>${ico}</span>${esc(name)}</button>`).join('')}</div>
     <p class="small muted tip">Elige una plantilla (opcional) y pega un enlace o sube tu video. También puedes arrastrarlo aquí · MP4, MOV, WEBM… hasta ${fmtMB(L.maxUploadBytes)} y ${L.maxDurationSec / 60} min.</p>
@@ -552,22 +552,24 @@ async function viewNew() {
   const url = file ? URL.createObjectURL(file) : null;
   const live = Boolean(yt?.live);
   const liveOpts = (state.config.liveMinutes || [5, 10, 15, 30, 60]).filter((m) => m * 60 <= L.maxDurationSec);
-  if (live) Object.assign(set, { liveMode: 'stream', liveChunk: '5', liveMinutes: String(liveOpts.includes(10) ? 10 : liveOpts[liveOpts.length - 1] || 5) });
+  if (live) Object.assign(set, { liveMode: 'stream', liveMinutes: String(liveOpts.includes(10) ? 10 : liveOpts[liveOpts.length - 1] || 5) });
   let duration = live ? Number(set.liveMinutes) * 60 : yt ? yt.duration : 0;
 
   view.innerHTML = `
   <div class="cfg-head"><a class="back" href="#/panel" aria-label="Volver">←</a>
-    <div><h2>${esc(yt ? yt.title : file.name.replace(/\.[^.]+$/, ''))}</h2><span class="muted small" id="vinfo">${live ? `<span class="live">● EN DIRECTO</span> YouTube${yt.channel ? ` · ${esc(yt.channel)}` : ''}` : yt ? `YouTube${yt.channel ? ` · ${esc(yt.channel)}` : ''} · ${fmtDur(yt.duration)}` : `${fmtMB(file.size)} · leyendo video…`}</span></div></div>
+    <div><h2>${esc(yt ? yt.title : file.name.replace(/\.[^.]+$/, ''))}</h2><span class="muted small" id="vinfo">${live ? `<span class="live">● EN DIRECTO</span> ${esc(yt.site || 'YouTube')}${yt.channel ? ` · ${esc(yt.channel)}` : ''}` : yt ? `${esc(yt.site || 'YouTube')}${yt.channel ? ` · ${esc(yt.channel)}` : ''}${yt.duration ? ` · ${fmtDur(yt.duration)}` : ''}` : `${fmtMB(file.size)} · leyendo video…`}</span></div></div>
   <div class="cfg">
     <div class="cfg-main">
       ${live ? `<section class="card sec livesec"><h3><span class="live">● EN DIRECTO</span> Este video se está emitiendo ahora</h3>
         <div class="lmodes">
-          <button class="lmode" data-lmode="stream"><b>⚡ Clips en vivo <em>Recomendado</em></b><span class="muted small">Mientras el directo sigue, VIRALCLIP te va enviando los mejores clips de cada tramo, ya generados.</span></button>
+          <button class="lmode" data-lmode="stream"><b>⚡ Clips al instante <em>Recomendado</em></b><span class="muted small">Mientras el directo sigue, VIRALCLIP vigila cada segundo y te entrega cada momento épico en cuanto ocurre, ya generado.</span></button>
           <button class="lmode" data-lmode="block"><b>⏺ Grabar un tramo</b><span class="muted small">Graba los minutos que elijas y después saca todos los clips juntos.</span></button>
         </div>
-        <div id="lstream"><label>Clips nuevos cada</label>
-          <div class="seg" data-k="liveChunk">${(state.config.liveChunkMinutes || [3, 5, 10]).map((m) => `<button data-v="${m}">${m} min</button>`).join('')}</div>
-          <p class="small muted" style="margin:8px 0 0">Graba hasta que termine el directo o lo detengas (máximo ${L.maxDurationSec / 60} min con tu plan). De cada tramo se generan los 2 mejores clips${L.maxClipsPerProject < 40 ? `, hasta ${L.maxClipsPerProject} en total con tu plan` : ''}.</p></div>
+        <div id="lstream"><ul class="small muted radar">
+            <li>🔊 Escucha el sonido sin parar: gritos, aplausos, risas, peleas o un golazo se detectan al momento.</li>
+            <li>🧠 La IA lee lo que se dice y decide si el momento es épico o viral (también confesiones, revelaciones y frases que se vuelven virales).</li>
+            <li>⚡ Cada clip incluye lo que lo provoca y la reacción, y suele estar listo unos 20-40 s después de ocurrir.</li></ul>
+          <p class="small muted" style="margin:8px 0 0">Graba hasta que termine el directo o lo detengas (máximo ${L.maxDurationSec / 60} min con tu plan)${L.maxClipsPerProject < 40 ? `. Se generan hasta ${L.maxClipsPerProject} clips con tu plan; los demás momentos quedan guardados` : ''}.</p></div>
         <div id="lblock"><label>Minutos a grabar</label>
           <div class="seg" data-k="liveMinutes">${liveOpts.map((m) => `<button data-v="${m}">${m} min</button>`).join('')}</div>
           ${liveOpts.length < 5 ? `<p class="small muted" style="margin:8px 0 0">Con Pro puedes grabar hasta 60 min. <a href="#/planes">Ver planes</a></p>` : ''}</div></section>` : ''}
@@ -624,7 +626,7 @@ async function viewNew() {
     const from = parseTime($('#from').value) || 0, to = parseTime($('#to').value) || duration;
     if (duration) { $('#rfill').style.left = `${(from / duration) * 100}%`; $('#rfill').style.right = `${100 - (to / duration) * 100}%`; }
     $('#sum').innerHTML = [
-      ...(live ? [['Directo', set.liveMode === 'stream' ? `Clips en vivo · cada ${set.liveChunk} min` : `Grabar ${set.liveMinutes} min`]] : []),
+      ...(live ? [['Directo', set.liveMode === 'stream' ? 'Clips al instante' : `Grabar ${set.liveMinutes} min`]] : []),
       ['Duración', lengths[set.length]],
       ...(live ? [] : [['Tramo', duration ? `${fmtTime(from).replace(/\.\d$/, '')} – ${fmtTime(to).replace(/\.\d$/, '')}` : '—']]),
       ['Subtítulos', set.subtitles ? `${styles[set.captionStyle] || set.captionStyle} · ${set.captionPos === 'middle' ? 'centro' : 'abajo'}` : 'No'],
@@ -828,11 +830,10 @@ function processingCard(p) {
   const stage = /descargando/.test(d) ? 0 : p.status === 'queued' && !yt ? 1 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : yt && p.status === 'queued' ? 0 : 1;
   const rec = (d.match(/(\d+)%/) || [])[1];
   if (p.liveMode === 'stream') {
-    const stg = /conectando|conectado|esperando la señal/.test(d) ? 0 : /primer tramo/.test(d) ? 1 : 2;
-    const first = Math.min(p.liveChunk || 300, 90);
-    const html = processingSteps(p, stg, ['Conectando con el directo', `Grabando el primer tramo (${first < 120 ? `${first} s` : `${Math.round(first / 60)} min`})`, 'Eligiendo los mejores momentos y generando los clips'],
-      'El primer clip llega unos 2-3 minutos después de empezar; luego, uno o dos clips nuevos por cada tramo mientras el directo sigue. Puedes salir de esta página.');
-    return html.replace('<h3>Tu video se está procesando</h3>', '<h3><span class="live">● EN DIRECTO</span> Clips en vivo</h3>')
+    const stg = /conectando|conectado|esperando la señal/.test(d) ? 0 : 1;
+    const html = processingSteps(p, stg, ['Conectando con el directo', 'Grabando y vigilando cada segundo', 'Cada momento épico se convierte en clip al instante'],
+      'Los clips aparecen en cuanto pasa algo épico (gritos, aplausos, peleas, revelaciones…), unos segundos después. Puedes salir de esta página.');
+    return html.replace('<h3>Tu video se está procesando</h3>', '<h3><span class="live">● EN DIRECTO</span> Clips al instante</h3>')
       .replace(/<li class="[^"]*">(Generar los clips automáticamente|Los clips se generan cuando tú elijas)<\/li>/, '')
       .replace('</ol>', '</ol><button class="btn sm" id="stoplive" style="justify-self:start">■ Detener directo</button>');
   }
@@ -840,7 +841,7 @@ function processingCard(p) {
     const stg = /grabando/.test(d) || p.status === 'queued' ? 0 : /transcrib/.test(d) ? 2 : /eligiendo|intensidad|momentos/.test(d) ? 3 : 1;
     return processingSteps(p, stg, [`Grabando el directo${rec ? ` (${rec}%)` : ''}`, 'Preparando el video', 'Transcribiendo el audio', 'Eligiendo los mejores momentos'], 'Puedes salir de esta página: la grabación y el análisis siguen en el servidor.');
   }
-  const steps = [yt ? `Descargando de YouTube${(d.match(/(\d+)%/) || [])[1] ? ` (${d.match(/(\d+)%/)[1]}%)` : ''}` : 'Video subido', 'Preparando el video', 'Transcribiendo el audio', 'Eligiendo los mejores momentos'];
+  const steps = [yt ? `Descargando de ${esc(p.sourceSite || 'internet')}${(d.match(/(\d+)%/) || [])[1] ? ` (${d.match(/(\d+)%/)[1]}%)` : ''}` : 'Video subido', 'Preparando el video', 'Transcribiendo el audio', 'Eligiendo los mejores momentos'];
   return processingSteps(p, stage, steps, 'Puedes salir de esta página: el análisis sigue en el servidor.');
 }
 
@@ -874,8 +875,8 @@ async function viewProject(id) {
 
   const head = `<div class="proj-head">
     <div><a class="small muted" href="#/proyectos">← Mis proyectos</a><h2 style="margin-top:6px">${esc(p.title)}</h2>
-      <p class="muted small" style="margin:0">${[p.duration ? fmtDur(p.duration) : '', p.width ? `${p.width}×${p.height}` : '', p.sizeBytes ? fmtMB(p.sizeBytes) : '',
-        p.sourceUrl ? `<a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener">${p.live ? 'Directo de YouTube' : 'YouTube'}</a>` : '', fmtDate(p.createdAt)].filter(Boolean).join(' · ')}</p>
+      <p class="muted small" style="margin:0">${[p.duration && !liveNow ? fmtDur(p.duration) : '', p.width ? `${p.width}×${p.height}` : '', p.sizeBytes && !liveNow ? fmtMB(p.sizeBytes) : '',
+        p.sourceUrl ? `<a href="${esc(p.sourceUrl)}" target="_blank" rel="noopener">${p.live ? `Directo de ${esc(p.sourceSite || 'YouTube')}` : esc(p.sourceSite || 'YouTube')}</a>` : '', fmtDate(p.createdAt)].filter(Boolean).join(' · ')}</p>
       ${p.expiresAt ? `<p class="small" style="margin:4px 0 0;color:var(--warn)">Plan Gratis: este proyecto se eliminará el ${fmtDate(p.expiresAt)}. Descarga tus clips o <a href="#/planes">pásate a Pro</a> para conservarlo.</p>` : ''}</div>
     <div class="actions"><button class="btn sm" id="renp">Renombrar</button><button class="btn danger sm" id="delp" ${busy || liveNow ? 'disabled' : ''}>Eliminar proyecto</button></div></div>`;
 
@@ -899,6 +900,8 @@ async function viewProject(id) {
   if (keepPlayer) {
     // Galería: solo cambia las tarjetas cuyo estado cambió (no corta la reproducción).
     const gal = $('#gallery');
+    if (clips.length) document.querySelectorAll('#gallery > .empty, #cliplist > .empty').forEach((el) => el.remove());
+    if ($('#mcount')) $('#mcount').textContent = `Momentos (${clips.length})`;
     sorted.forEach((c, i) => {
       const el = gal.querySelector(`.gclip[data-id="${CSS.escape(c.id)}"]`);
       if (el && el.dataset.sig === galSig(c)) return;
@@ -937,7 +940,7 @@ async function viewProject(id) {
           <button class="btn sm" id="newclip">+ Nuevo clip desde aquí (1 min)</button></div>
         <p class="small muted" style="margin:10px 0 0">Momentos detectados por: <b>${esc(SOURCE[p.detectionMethod] || '—')}</b>${p.hasTranscript ? ` · Transcripción disponible${p.language ? ` (${esc(p.language)})` : ''}` : ''}</p>
       </div>
-      <div><div class="list-head"><h3>Momentos (${clips.length})</h3></div><div class="clips" id="cliplist">${clipsHtml}</div></div>
+      <div><div class="list-head"><h3 id="mcount">Momentos (${clips.length})</h3></div><div class="clips" id="cliplist">${clipsHtml}</div></div>
     </div>`;
     const v = $('#player');
     v.ontimeupdate = () => {
@@ -969,7 +972,7 @@ async function viewProject(id) {
 // ---------- Clips en vivo ----------
 function liveBar(p) {
   return `<div class="card livebar" id="livebar"><span class="live">● EN DIRECTO</span>
-    <div><b>Clips en vivo${p.liveChunk ? ` · un tramo cada ${Math.round(p.liveChunk / 60)} min` : ''}</b><span class="small muted">${esc(p.statusDetail || 'Grabando…')}</span></div>
+    <div><b>Clips al instante · vigilando cada momento</b><span class="small muted">${esc(p.statusDetail || 'Grabando…')}</span></div>
     <button class="btn sm" id="stoplive" ${p.liveStopping ? 'disabled' : ''}>${p.liveStopping ? 'Deteniendo…' : '■ Detener directo'}</button></div>`;
 }
 function bindStopLive(p) {

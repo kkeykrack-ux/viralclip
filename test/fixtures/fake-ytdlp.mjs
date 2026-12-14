@@ -5,11 +5,13 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 const url = args[args.length - 1];
 if (args.includes('--version')) { console.log('2026.12.06'); process.exit(0); }
+if (/netflix\.com/.test(url)) { console.error('ERROR: [Netflix] 80000000: This video is DRM protected'); process.exit(1); }
 if (/v=privado/.test(url)) { console.error('ERROR: [youtube] privado: Private video. Sign in if you\'ve been granted access'); process.exit(1); }
-const long = /v=largo/.test(url), live = /v=endirecto/.test(url), soon = /v=proximo/.test(url);
+const long = /v=largo/.test(url), live = /v=endirecto|kick\.com/.test(url), soon = /v=proximo/.test(url);
 if (args.includes('--dump-single-json')) {
   if (live) console.log(JSON.stringify({ title: 'Partido en vivo', is_live: true, live_status: 'is_live', channel: 'Canal de prueba' }));
   else if (soon) console.log(JSON.stringify({ title: 'Directo de mañana', is_live: false, live_status: 'is_upcoming' }));
+  else if (/tiktok\.com/.test(url)) console.log(JSON.stringify({ title: 'Pelea en la casa', duration: 90, uploader: 'fans_reality', extractor_key: 'TikTok', live_status: 'not_live' }));
   else console.log(JSON.stringify({ title: long ? 'Charla eterna' : 'Entrevista en YouTube', duration: long ? 7200 : 90, channel: 'Canal de prueba', live_status: 'not_live' }));
   process.exit(0);
 }

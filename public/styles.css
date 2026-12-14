@@ -643,7 +643,7 @@ body.app .side .use .btn { margin-top: 8px; background: #fff; color: var(--brand
 .linkbox { flex: 1 1 320px; display: flex; align-items: center; gap: 12px; margin: 0; padding: 0 16px; border: 1.5px solid #e1e3ee; border-radius: 12px; background: #fff; font-weight: 400; }
 .linkbox:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(91, 43, 255, .15); }
 .linkbox.off { background: var(--panel-2); }
-.linkbox .yt { width: 24px; height: 24px; fill: #ff0033; flex: none; }
+.linkbox .yt { width: 22px; height: 22px; fill: none; color: var(--brand); flex: none; }
 .linkbox input { border: 0 !important; box-shadow: none !important; min-height: 52px; padding: 0; background: transparent !important; font-size: 15px; }
 .newrow .btn { min-height: 54px; padding: 0 22px; border-radius: 12px; font-weight: 700; }
 .newrow .btn.locked { opacity: .55; }
@@ -721,3 +721,4 @@ body.app .gstate.idle { color: #d4d7e3; }
 .pub.done { border-left: 3px solid var(--ok, #3ddc97); }
 .pub.error { border-left: 3px solid var(--warn, #ffb020); }
 .pub .spin { margin-right: 6px; }
+.radar { margin: 0; padding-left: 4px; list-style: none; display: grid; gap: 6px; }

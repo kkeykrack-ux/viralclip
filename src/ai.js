@@ -154,6 +154,7 @@ Busca sobre todo:
 - Drama: discusiones, tensión, desacuerdos, momentos incómodos, emoción fuerte.
 - Momentos clave: la idea más importante, un dato que sorprende, una revelación.
 - Lo que se le escapa a la persona: confesiones, comentarios sin filtro, algo que dice sin pensar, un error o una reacción espontánea.
+- Lo épico en realities, programas en vivo, series, telenovelas y películas: peleas y gritos, eliminaciones y nominaciones, traiciones, romances, revelaciones, giros de guion, escenas de acción, frases legendarias y reacciones del público.
 - También: historias personales, consejos muy útiles y frases que se pueden citar.
 
 Cómo es un buen clip:
@@ -233,13 +234,13 @@ async function llmJson(cfg, { system, user, schema, effort, maxTokens }) {
   try { return JSON.parse(text); } catch { throw new Error('La IA devolvió una respuesta no válida.'); }
 }
 
-export async function selectMoments(cfg, transcript, duration, count, lengths = { min: CLIP_MIN_SEC, max: CLIP_MAX_SEC }) {
+export async function selectMoments(cfg, transcript, duration, count, lengths = { min: CLIP_MIN_SEC, max: CLIP_MAX_SEC }, { hint = '' } = {}) {
   if (!llm(cfg)) throw new NotConfiguredError('Detección con IA no configurada (falta ANTHROPIC_API_KEY o GROQ_API_KEY).');
   if (!transcript.segments.length) throw new Error('La transcripción está vacía: el video no tiene voz reconocible.');
   const lines = transcript.segments.map((s) => `[${s.start.toFixed(1)}-${s.end.toFixed(1)}] ${s.text}`).join('\n');
   const data = await llmJson(cfg, {
     system: SYSTEM, schema: MOMENTS_SCHEMA, effort: 'medium', maxTokens: 16000,
-    user: `Duración total: ${duration.toFixed(1)} s. Encuentra hasta ${count} clips (los que de verdad valgan la pena), repartidos por todo el video. Cada clip debe durar entre ${lengths.min} y ${lengths.max} segundos.\n\n<transcripcion>\n${lines}\n</transcripcion>`,
+    user: `Duración total: ${duration.toFixed(1)} s. Encuentra hasta ${count} clips (los que de verdad valgan la pena), repartidos por todo el video. Cada clip debe durar entre ${lengths.min} y ${lengths.max} segundos.${hint ? `\n\n${hint}` : ''}\n\n<transcripcion>\n${lines}\n</transcripcion>`,
   });
   return sanitizeMoments(data.clips, transcript.segments, duration, count, lengths);
 }

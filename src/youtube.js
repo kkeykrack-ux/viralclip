@@ -1,4 +1,4 @@
-// Videos desde un enlace de YouTube, con yt-dlp (programa gratuito que se instala aparte).
+// Videos desde un enlace (YouTube y cualquier otra plataforma que soporte yt-dlp, programa gratuito que se instala aparte).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +19,52 @@ export function youtubeId(raw) {
   return id && /^[\w-]{6,20}$/.test(id) ? id : null;
 }
 export const youtubeUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
+
+// Cualquier enlace de video público que yt-dlp sepa abrir: YouTube, TikTok, Facebook, Instagram, X, Twitch, Kick,
+// Dailymotion, Vimeo… (más de 1000 sitios) y enlaces directos a .mp4/.m3u8. Devuelve la URL limpia o null.
+// Los enlaces de YouTube se normalizan (así un mismo video siempre tiene la misma dirección).
+export function sourceLink(raw) {
+  const s = String(raw || '').trim();
+  const yt = youtubeId(s);
+  if (yt) return { url: youtubeUrl(yt), youtubeId: yt, site: 'YouTube' };
+  let u;
+  try { u = new URL(s); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password || s.length > 2000) return null;
+  if (!u.hostname.includes('.') || isPrivateHost(u.hostname)) return null;
+  u.hash = '';
+  return { url: u.toString(), youtubeId: null, site: siteName(u.hostname) };
+}
+const SITES = [
+  [/(^|\.)tiktok\.com$/, 'TikTok'], [/(^|\.)(facebook\.com|fb\.watch|fb\.com)$/, 'Facebook'], [/(^|\.)instagram\.com$/, 'Instagram'],
+  [/(^|\.)(twitter\.com|x\.com)$/, 'X'], [/(^|\.)twitch\.tv$/, 'Twitch'], [/(^|\.)kick\.com$/, 'Kick'], [/(^|\.)vimeo\.com$/, 'Vimeo'],
+  [/(^|\.)dailymotion\.com$/, 'Dailymotion'], [/(^|\.)(vix\.com)$/, 'ViX'], [/(^|\.)rumble\.com$/, 'Rumble'], [/(^|\.)reddit\.com$/, 'Reddit'],
+];
+export function siteName(host) {
+  const h = String(host).toLowerCase().replace(/^www\./, '');
+  return (SITES.find(([re]) => re.test(h)) || [])[1] || h;
+}
+// Direcciones internas (el propio servidor o la red local): nunca se abren, aunque alguien pegue un enlace así.
+export function isPrivateHost(host) {
+  const h = String(host).toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan')) return true;
+  const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  if (h.includes(':')) return h === '::' || h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith('::ffff:');
+  return false;
+}
+// Comprueba también a qué IP apunta el nombre (para que un dominio no lleve a la red interna).
+export async function publicHost(url) {
+  const { lookup } = await import('node:dns/promises');
+  const host = new URL(url).hostname;
+  let addrs;
+  // Si el nombre no se puede resolver, tampoco lleva a la red interna: yt-dlp dará su propio error («no se encontró»).
+  try { addrs = await lookup(host, { all: true }); } catch { return true; }
+  return addrs.every((a) => !isPrivateHost(a.address));
+}
+const target = (x) => (/^https?:\/\//.test(String(x)) ? String(x) : youtubeUrl(x));
 
 function runYt(cfg, args, { timeoutMs = 60e3, onLine } = {}) {
   return new Promise((resolve, reject) => {
@@ -52,6 +98,11 @@ function friendlyYtError(err) {
   if (/Video unavailable|This video is not available|is not available in your country/i.test(line)) return 'El video no está disponible.';
   if (/live event will begin|Premieres in/i.test(line)) return 'El directo todavía no ha empezado. Vuelve cuando esté en vivo.';
   if (/Sign in to confirm you.re not a bot/i.test(line)) return 'YouTube bloqueó la descarga temporalmente. Inténtalo más tarde o sube el archivo.';
+  if (/DRM/i.test(line)) return 'Esta plataforma protege sus videos (DRM), por eso no se pueden descargar (pasa con Netflix, ViX Premium, Disney+, Prime Video, Peacock…). Usa un enlace público (YouTube, TikTok, Facebook, Instagram, Twitch, Kick…) o sube el archivo.';
+  if (/Unsupported URL/i.test(line)) return 'Ese enlace no lleva a un video que se pueda abrir. Copia el enlace del video concreto (no el de la página principal) o sube el archivo.';
+  if (/log ?in|login|cookies|authentication|registered users|rate-limit reached/i.test(line)) return 'La plataforma pide iniciar sesión para ver este video, así que no se puede descargar. Usa un video público o sube el archivo.';
+  if (/geo|not available in your (country|region)/i.test(line)) return 'Este video no está disponible en el país del servidor.';
+  if (/Unable to download webpage|HTTP Error 404|Not Found/i.test(line)) return 'No se encontró el video. Revisa que el enlace sea correcto y público.';
   return line.replace(/^.*ERROR:\s*(\[[^\]]+\]\s*[\w-]+:\s*)?/, '').slice(0, 200);
 }
 
@@ -63,15 +114,25 @@ export async function ytAvailable(cfg) {
 }
 export const resetYtCache = () => { available = null; };
 
-export async function ytInfo(cfg, id) {
-  const out = await runYt(cfg, ['--dump-single-json', '--no-playlist', '--no-warnings', '--skip-download', youtubeUrl(id)], { timeoutMs: 90e3 });
+// Información del video (título, duración, si es un directo) sin descargarlo. Acepta un enlace o un id de YouTube.
+export async function ytInfo(cfg, src) {
+  const url = target(src);
+  const link = sourceLink(url);
+  const out = await runYt(cfg, ['--dump-single-json', '--no-playlist', '--no-warnings', '--skip-download', url], { timeoutMs: 90e3 });
   let j;
   try { j = JSON.parse(out); } catch { throw new Error('No se pudo leer la información del video.'); }
+  if (j._type === 'playlist') {
+    j = (j.entries || []).find((e) => e && (e.duration || e.is_live)) || null;
+    if (!j) throw new Error('Ese enlace es una lista o un perfil, no un video. Copia el enlace de un video concreto.');
+  }
   if (j.live_status === 'is_upcoming') throw new Error('El directo todavía no ha empezado. Vuelve cuando esté en vivo.');
   const live = Boolean(j.is_live || j.live_status === 'is_live');
+  const site = link?.youtubeId ? 'YouTube' : (j.extractor_key && j.extractor_key !== 'Generic' ? String(j.extractor_key).replace(/Live$|IE$/, '') : link?.site || 'Video');
   return {
-    id, title: String(j.title || 'Video de YouTube').slice(0, 120), duration: live ? 0 : Number(j.duration) || 0, live,
-    channel: j.channel || j.uploader || null, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    id: link?.youtubeId || null, url: link?.url || url, site,
+    title: String(j.title || j.fulltitle || `Video de ${site}`).slice(0, 120), duration: live ? 0 : Number(j.duration) || 0, live,
+    channel: j.channel || j.uploader || null,
+    thumbnail: link?.youtubeId ? `https://i.ytimg.com/vi/${link.youtubeId}/hqdefault.jpg` : null,
   };
 }
 
@@ -81,9 +142,9 @@ export const LIVE_CHUNK_MINUTES = [3, 5, 10];
 
 // Dirección de la señal (HLS) del directo.
 // Señal del directo: una URL (video y audio juntos) o dos (video y audio por separado).
-export async function ytLiveSource(cfg, id) {
+export async function ytLiveSource(cfg, src) {
   const urls = (await runYt(cfg, ['-g', '--no-playlist', '--no-warnings',
-    '-f', 'b[height<=1080]/bv*[height<=1080]+ba/b/bv*+ba/bv*', youtubeUrl(id)], { timeoutMs: 90e3 }))
+    '-f', 'b[height<=1080]/bv*[height<=1080]+ba/b/bv*+ba/bv*', target(src)], { timeoutMs: 90e3 }))
     .split(/\r?\n/).map((l) => l.trim()).filter((l) => /^https?:\/\//.test(l) || fs.existsSync(l));
   if (!urls.length) throw new Error('No se encontró la señal del directo.');
   return urls.slice(0, 2);
@@ -126,8 +187,8 @@ export function startLiveRecording(src, dir, { chunkSec, maxSec, firstSec = chun
   return { done, stop, file, cuts: liveCuts(firstSec, chunkSec, maxSec), recorded: () => recorded };
 }
 
-export async function ytRecordLive(cfg, id, out, seconds, { onProgress } = {}) {
-  const src = await ytLiveSource(cfg, id);
+export async function ytRecordLive(cfg, link, out, seconds, { onProgress } = {}) {
+  const src = await ytLiveSource(cfg, link);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   await new Promise((resolve, reject) => {
     const p = spawn('ffmpeg', ['-y', '-v', 'error', '-nostats', '-progress', 'pipe:1', ...liveInputArgs(src), '-t', String(seconds), '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-movflags', '+faststart', out], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -150,16 +211,16 @@ export async function ytRecordLive(cfg, id, out, seconds, { onProgress } = {}) {
 }
 
 // Descarga en MP4 (hasta 1080p) dentro de dir y devuelve la ruta del archivo.
-export async function ytDownload(cfg, id, dir, { onProgress } = {}) {
+export async function ytDownload(cfg, link, dir, { onProgress } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const tpl = path.join(dir, 'youtube.%(ext)s');
   await runYt(cfg, ['--no-playlist', '--no-warnings', '--newline', '--no-part', '--no-mtime',
     '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b',
-    '--merge-output-format', 'mp4', '-o', tpl, youtubeUrl(id)], {
+    '--merge-output-format', 'mp4', '-o', tpl, target(link)], {
     timeoutMs: 3 * 3600e3,
     onLine: (l) => { const m = l.match(/\[download\]\s+([\d.]+)%/); if (m && onProgress) onProgress(Number(m[1])); },
   });
-  const file = fs.readdirSync(dir).find((f) => /^youtube\.(mp4|mkv|webm|mov)$/.test(f));
+  const file = fs.readdirSync(dir).find((f) => /^youtube\.(mp4|mkv|webm|mov|m4v|flv|ts)$/.test(f));
   if (!file) throw new Error('La descarga terminó pero no se encontró el video.');
   return path.join(dir, file);
 }

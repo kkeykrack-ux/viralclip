@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startApp, client, makeVideo, waitFor } from './helpers.js';
-import { youtubeId, resetYtCache } from '../src/youtube.js';
+import { youtubeId, sourceLink, isPrivateHost, resetYtCache } from '../src/youtube.js';
+import { findSpikes, clipAround, overlapsAny } from '../src/live.js';
 
 const VID = path.join(os.tmpdir(), 'vc-fixture-90s.mp4');
 let ctx;
@@ -29,6 +30,41 @@ test('reconoce enlaces de YouTube y rechaza los demás', () => {
   assert.equal(youtubeId('https://vimeo.com/123456'), null);
   assert.equal(youtubeId('javascript:alert(1)'), null);
   assert.equal(youtubeId('https://www.youtube.com/watch?v=a;rm -rf'), null);
+});
+
+test('acepta enlaces de cualquier plataforma pública y nunca direcciones internas', () => {
+  assert.deepEqual(sourceLink('https://youtu.be/dQw4w9WgXcQ'), { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', youtubeId: 'dQw4w9WgXcQ', site: 'YouTube' });
+  assert.equal(sourceLink('https://www.tiktok.com/@canal/video/7300000000000000000').site, 'TikTok');
+  assert.equal(sourceLink('https://fb.watch/abc123/').site, 'Facebook');
+  assert.equal(sourceLink('https://www.instagram.com/reel/Cabc/').site, 'Instagram');
+  assert.equal(sourceLink('https://kick.com/canal').site, 'Kick');
+  assert.equal(sourceLink('https://cdn.ejemplo.com/video.m3u8#x').url, 'https://cdn.ejemplo.com/video.m3u8');
+  for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'ftp://x.com/a', 'http://localhost:3000/a', 'http://127.0.0.1/a',
+    'http://192.168.1.5/v.mp4', 'http://10.0.0.1/', 'http://169.254.169.254/latest', 'http://[::1]/', 'http://intranet/', 'https://user:pw@x.com/v', 'no es un enlace']) {
+    assert.equal(sourceLink(bad), null, bad);
+  }
+  assert.equal(isPrivateHost('172.20.1.1'), true);
+  assert.equal(isPrivateHost('8.8.8.8'), false);
+});
+
+test('radar de directos: detecta picos de sonido (gritos, aplausos) frente a lo normal', () => {
+  const quiet = Array.from({ length: 120 }, (_, i) => -30 + Math.sin(i) * 1.5); // 60 s de charla normal
+  assert.deepEqual(findSpikes(quiet, 0.5), []);
+  const loud = [...quiet, ...Array(16).fill(-12), ...quiet.slice(0, 40)]; // 8 s de gritos en el segundo 60
+  const sp = findSpikes(loud, 0.5);
+  assert.equal(sp.length, 1);
+  assert.ok(Math.abs(sp[0].t - 59) <= 2, `pico en ${sp[0].t}`);
+  assert.ok(sp[0].rise > 15);
+  assert.equal(findSpikes(loud.slice(0, 50), 0.5).length, 0, 'sin suficiente sonido previo no se decide nada');
+  assert.equal(findSpikes(loud, 0.5, { from: 100 }).length, 0, 'solo devuelve picos nuevos');
+  assert.ok(findSpikes(loud.slice(0, 126), 0.5)[0].ongoing, 'avisa de un pico que sigue en curso');
+  assert.deepEqual(clipAround(60, 30, 200), { start: 42, end: 72 });
+  assert.deepEqual(clipAround(5, 30, 200), { start: 0, end: 30 });
+  assert.deepEqual(clipAround(95, 30, 100), { start: 70, end: 100 });
+  assert.deepEqual(clipAround(40, 30, 200, 55), { start: 29, end: 59 }, 'incluye el final del alboroto y la reacción');
+  assert.deepEqual(clipAround(40, 30, 200, 90), { start: 37, end: 67 }, 'si es muy largo, empieza justo antes del pico');
+  assert.equal(overlapsAny({ start: 40, end: 70 }, [{ start_sec: 45, end_sec: 75 }]), true);
+  assert.equal(overlapsAny({ start: 40, end: 70 }, [{ start_sec: 65, end_sec: 95 }]), false);
 });
 
 test('un enlace de YouTube se descarga, se analiza y queda listo con sus ajustes', async () => {
@@ -58,9 +94,14 @@ test('un enlace de YouTube se descarga, se analiza y queda listo con sus ajustes
 test('enlaces no válidos, videos privados o demasiado largos dan un mensaje claro', async () => {
   const c = client(ctx.base);
   await c.register('yt2@example.com');
-  const bad = await c.post('/api/projects/link', { url: 'https://vimeo.com/1' });
+  const bad = await c.post('/api/projects/link', { url: 'esto no es un enlace' });
   assert.equal(bad.status, 400);
-  assert.match(bad.body.error, /enlace de YouTube válido/);
+  assert.match(bad.body.error, /enlace válido/);
+  const inner = await c.post('/api/youtube/info', { url: 'http://192.168.1.20/video.mp4' });
+  assert.equal(inner.status, 400);
+  const drm = await c.post('/api/youtube/info', { url: 'https://www.netflix.com/watch/80000000' });
+  assert.equal(drm.status, 400);
+  assert.match(drm.body.error, /DRM/);
   const priv = await c.post('/api/youtube/info', { url: 'https://www.youtube.com/watch?v=privado1' });
   assert.equal(priv.status, 400);
   assert.match(priv.body.error, /privado/);
@@ -103,24 +144,37 @@ test('un directo en curso se graba los minutos elegidos y queda listo', async ()
   assert.match(soon.body.error, /todavía no ha empezado/);
 });
 
-test('clips en vivo: el directo se graba por tramos y cada tramo da sus clips mientras sigue', async () => {
-  const live = await startApp({ YTDLP_PATH: ctx.cfg.ytdlpPath, LIVE_CHUNK_SEC: '30' });
+test('un enlace de TikTok (o de otra plataforma) se descarga y se analiza igual', async () => {
+  const c = client(ctx.base);
+  await c.register('tiktok@example.com');
+  const info = await c.post('/api/youtube/info', { url: 'https://www.tiktok.com/@fans/video/7300000000000000001' });
+  assert.equal(info.status, 200, JSON.stringify(info.body));
+  assert.equal(info.body.video.site, 'TikTok');
+  const r = await c.post('/api/projects/link', { url: 'https://www.tiktok.com/@fans/video/7300000000000000001', length: 'short' });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.project.sourceSite, 'TikTok');
+  assert.equal(r.body.project.thumb, null);
+  const done = await waitFor(async () => { const x = await c.get(`/api/projects/${r.body.project.id}`); return ['ready', 'error'].includes(x.body.project.status) && x.body; });
+  assert.equal(done.project.status, 'ready', done.project.statusDetail);
+  assert.match(done.project.thumb, /\/thumb$/);
+  assert.ok(done.clips.length >= 1);
+});
+
+test('clips en vivo: el radar saca el momento épico en cuanto ocurre (pico de gritos o aplausos)', async () => {
+  const live = await startApp({ YTDLP_PATH: ctx.cfg.ytdlpPath });
   try {
     const c = client(live.base);
     await c.register('envivo@example.com');
-    assert.deepEqual((await c.get('/api/config')).body.liveChunkMinutes, [3, 5, 10]);
-    const bad = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirecto1', liveMode: 'stream', liveChunk: 7 });
-    assert.equal(bad.status, 400);
-
-    const r = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirecto1', liveMode: 'stream', liveChunk: 5, length: 'short', layout: 'fit' });
+    // Ya no hay que elegir «cada cuántos minutos»: es al instante.
+    const r = await c.post('/api/projects/link', { url: 'https://kick.com/casa-en-vivo', liveMode: 'stream', length: 'short', layout: 'fit' });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.project.liveMode, 'stream');
     assert.equal(r.body.project.status, 'live');
+    assert.equal(r.body.project.sourceSite, 'Kick');
     const id = r.body.project.id;
-    // Mientras está en directo no se puede borrar (hay que detenerlo antes).
     const del = await c.del(`/api/projects/${id}`);
     assert.ok([409, 200].includes(del.status));
-    if (del.status === 200) return; // la «emisión» de prueba ya había terminado
+    if (del.status === 200) return;
 
     const done = await waitFor(async () => {
       const x = await c.get(`/api/projects/${id}`);
@@ -129,37 +183,32 @@ test('clips en vivo: el directo se graba por tramos y cada tramo da sus clips mi
     assert.equal(done.project.status, 'ready', done.project.statusDetail);
     assert.match(done.project.statusDetail, /Directo terminado/);
     assert.ok(Math.abs(done.project.duration - 90) < 3, `duración ${done.project.duration}`);
-    // Un tramo de 30 s cada vez: hay clips repartidos por los tres tramos.
-    assert.ok(done.clips.length >= 3, `clips ${done.clips.length}`);
-    assert.ok(done.clips.some((k) => k.start >= 60), 'el último tramo también da clips');
+    // El video de prueba tiene un estallido de sonido entre 40 y 55 s: ese es el momento épico.
+    const epic = done.clips.find((k) => /Momento épico/.test(k.title));
+    assert.ok(epic, `clips: ${done.clips.map((k) => `${k.title} ${k.start}-${k.end}`).join(' | ')}`);
+    assert.ok(epic.start <= 41 && epic.end >= 45, `el clip contiene el pico (${epic.start}-${epic.end})`);
     assert.ok(done.clips.every((k) => k.end <= done.project.duration + 1));
     await live.queue.idle();
     const after = (await c.get(`/api/projects/${id}`)).body;
     const rendered = after.clips.filter((k) => k.status === 'done');
-    assert.ok(rendered.length >= 1 && rendered.length <= 3, 'genera los mejores sin pasar el límite del plan');
+    assert.ok(rendered.length >= 1 && rendered.length <= 3, `genera sin pasar el límite del plan: ${after.clips.map((k) => `${k.status} ${k.statusDetail} ${k.start}-${k.end}`).join(' | ')}`);
     const file = await c.get(rendered[0].file);
     assert.equal(file.status, 200);
     assert.ok(file.body.length > 10000);
     const dir = path.join(live.cfg.storageDir);
     const left = fs.readdirSync(path.join(dir, fs.readdirSync(dir).find((d) => !d.startsWith('.')), id));
-    assert.ok(!left.includes('live'), 'se borran los tramos al terminar');
+    assert.ok(!left.includes('live'), 'se borra la grabación temporal al terminar');
+    assert.equal(after.project.statusDetail.includes('Directo terminado'), true);
   } finally { await live.close(); }
-});
-
-test('Clips en vivo: el primer tramo es corto y los demás del tamaño elegido', async () => {
-  const { liveCuts } = await import('../src/youtube.js');
-  assert.deepEqual(liveCuts(90, 180, 600), [90, 270, 450]);
-  assert.deepEqual(liveCuts(90, 300, 600), [90, 390]);
-  assert.deepEqual(liveCuts(90, 180, 60), []);
 });
 
 test('Clips en vivo: si falla la conexión se explica y se puede volver a conectar', async () => {
   fs.rmSync(path.join(os.tmpdir(), 'vc-fake-nf-httpswwwyoutubecomwatchvendirectoNF1'), { force: true });
-  const live = await startApp({ YTDLP_PATH: ctx.cfg.ytdlpPath, LIVE_CHUNK_SEC: '45' });
+  const live = await startApp({ YTDLP_PATH: ctx.cfg.ytdlpPath });
   try {
     const c = client(live.base);
     await c.register('reconecta@example.com');
-    const r = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirectoNF1', liveMode: 'stream', liveChunk: 5, length: 'short', layout: 'fit' });
+    const r = await c.post('/api/projects/link', { url: 'https://www.youtube.com/live/endirectoNF1', liveMode: 'stream', length: 'short', layout: 'fit' });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const id = r.body.project.id;
     const failed = await waitFor(async () => { const x = (await c.get(`/api/projects/${id}`)).body.project; return x.status === 'error' && x; });

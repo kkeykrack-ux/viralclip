@@ -153,6 +153,7 @@ const COLUMNS = [
   ['projects', 'live_chunk', 'INTEGER'],
   ['projects', 'live_stop', 'INTEGER'],
   ['clips', 'framing_note', 'TEXT'],
+  ['projects', 'live_file', 'TEXT'],
 ];
 function migrate(db) {
   for (const [table, col, type, after] of COLUMNS) {
