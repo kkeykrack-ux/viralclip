@@ -5,6 +5,7 @@ import { openDb } from './db.js';
 import { JobQueue } from './jobs.js';
 import { PayPal } from './paypal.js';
 import { createApp } from './app.js';
+import { Social, providerReady } from './social.js';
 import { run } from './media.js';
 import { createMailer } from './mailer.js';
 import { purgeExpired } from './retention.js';
@@ -35,8 +36,10 @@ db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
 const queue = new JobQueue(db, cfg);
 const paypal = new PayPal(cfg);
 const mailer = createMailer(cfg);
-const app = createApp({ cfg, db, queue, paypal, mailer });
+const social = new Social(db, cfg);
+const app = createApp({ cfg, db, queue, paypal, mailer, social });
 queue.resume();
+social.resume();
 const purge = () => { try { purgeExpired(db, cfg); } catch (e) { console.error('[retención]', e); } };
 purge();
 setInterval(purge, 6 * 3600e3).unref();
@@ -53,6 +56,8 @@ const server = app.listen(cfg.port, () => {
   console.log(`  Transcripción/subtítulos: ${ai.transcription ? `activo (${ai.transcriptionProvider})` : 'NO configurado'}`);
   console.log(`  IA para momentos y textos: ${ai.momentsAI ? `activo (${ai.aiProvider})` : 'NO configurado → análisis de audio'}`);
   console.log(`  Correo (verificación y recuperar contraseña): ${mailer ? 'activo' : 'NO configurado → cuentas sin verificar correo'}`);
+  const nets = [['google', 'YouTube'], ['meta', 'Facebook e Instagram'], ['tiktok', 'TikTok']].filter(([p]) => providerReady(cfg, p)).map(([, n]) => n);
+  console.log(`  Publicar en redes: ${nets.length ? nets.join(', ') : 'NO configurado (ver docs/REDES-SOCIALES.md)'}`);
   console.log(`  Pagos PayPal (${cfg.paypal.env}): ${paypalReady(cfg) ? 'activo' : 'NO configurado'}`);
 });
 server.requestTimeout = 0; // subidas grandes desde conexiones lentas
@@ -66,6 +71,7 @@ const stop = async (signal) => {
   console.log(`[${signal}] apagando: esperando trabajos en curso…`);
   server.close();
   server.closeIdleConnections?.();
+  await Promise.race([social.stop(), new Promise((r) => setTimeout(r, 5e3))]);
   const finished = await queue.stop(Number(process.env.SHUTDOWN_TIMEOUT_MS || 25e3));
   if (!finished) console.log('Tiempo agotado: los trabajos pendientes se retomarán al reiniciar.');
   try { db.close(); } catch { /* ya cerrada */ }

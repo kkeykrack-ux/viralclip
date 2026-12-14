@@ -21,6 +21,7 @@ import { writePostCopy, NotConfiguredError, friendlyAiError } from './ai.js';
 import { LAYOUTS, CLIP_LENGTHS, parseSettings, projectSettings } from './settings.js';
 import { LIVE_CHUNK_MINUTES, LIVE_MINUTES, youtubeId, youtubeUrl, ytAvailable, ytInfo } from './youtube.js';
 import crypto from 'node:crypto';
+import { Social, SocialError, NETWORKS, PROVIDERS } from './social.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, '..', 'public');
@@ -29,9 +30,11 @@ class HttpError extends Error { constructor(status, msg) { super(msg); this.stat
 const fail = (status, msg) => { throw new HttpError(status, msg); };
 
 
-export function createApp({ cfg, db, queue, paypal, mailer = null, log = console }) {
+export function createApp({ cfg, db, queue, paypal, mailer = null, log = console, social = null }) {
   setOwnerEmails(cfg.adminEmails);
   const app = express();
+  social ??= new Social(db, cfg, log);
+  app.locals.social = social;
   app.disable('x-powered-by');
   // Confía en proxies locales o de red privada (Caddy/nginx en el mismo host o en Docker) para obtener la IP real.
   app.set('trust proxy', cfg.trustProxy);
@@ -250,7 +253,13 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
     captionStyle: c.caption_style, captionPos: c.caption_pos, postCopy: c.post_copy ? JSON.parse(c.post_copy) : null,
     ai: c.ai_meta ? JSON.parse(c.ai_meta) : null,
     createdAt: c.created_at, renderedAt: c.rendered_at, file: c.status === 'done' ? `/api/clips/${c.id}/file` : null,
+    publications: (c.pubs || []).map(pubOut),
   });
+  const pubOut = (x) => ({ id: x.id, network: x.network, networkName: NETWORKS[x.network]?.name || x.network, target: x.target_name, status: x.status, detail: x.detail, url: x.url, createdAt: x.created_at });
+  const withPubs = (clips) => {
+    const pubs = social.list(clips.map((c) => c.id));
+    return clips.map((c) => ({ ...c, pubs: pubs.filter((x) => x.clip_id === c.id) }));
+  };
 
   app.get('/api/projects', requireUser, (req, res) => {
     const rows = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM clips c WHERE c.project_id=p.id) clip_count,
@@ -399,7 +408,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   app.get('/api/projects/:id', requireUser, (req, res) => {
     const p = ownProject(req);
     const clips = db.prepare('SELECT * FROM clips WHERE project_id=? ORDER BY start_sec').all(p.id);
-    res.json({ project: projectOut(p, req.user), clips: clips.map(clipOut) });
+    res.json({ project: projectOut(p, req.user), clips: withPubs(clips).map(clipOut) });
   });
 
   // Reintentar el análisis con IA (p. ej. tras un límite de uso del proveedor). No consume cupo mensual:
@@ -503,6 +512,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   app.post('/api/clips/:id/render', requireUser, (req, res) => {
     const c = ownClip(req);
     if (c.status === 'queued' || c.status === 'rendering') fail(409, 'Este clip ya se está generando.');
+    if (publishing(c.id)) fail(409, 'Este clip se está publicando en tus redes. Espera a que termine para volver a generarlo.');
     const p = db.prepare('SELECT * FROM projects WHERE id=?').get(c.project_id);
     const plan = userPlan(req.user);
     const rendered = db.prepare("SELECT COUNT(*) n FROM clips WHERE project_id=? AND status IN ('done','queued','rendering') AND id != ?").get(p.id, c.id).n;
@@ -580,6 +590,7 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
   app.delete('/api/clips/:id', requireUser, (req, res) => {
     const c = ownClip(req);
     if (c.status === 'rendering') fail(409, 'Espera a que termine de generarse.');
+    if (publishing(c.id)) fail(409, 'Este clip se está publicando en tus redes. Espera a que termine.');
     db.prepare('DELETE FROM clips WHERE id=?').run(c.id);
     if (c.output_path) fs.rmSync(c.output_path, { force: true });
     res.json({ ok: true });
@@ -592,6 +603,69 @@ export function createApp({ cfg, db, queue, paypal, mailer = null, log = console
       return res.download(c.output_path, `viralclip_${safeName(c.title)}.mp4`);
     }
     res.sendFile(c.output_path);
+  });
+
+  // ---------- Redes sociales: conectar cuentas y publicar ----------
+  const publishing = (clipId) => Boolean(db.prepare("SELECT 1 FROM publications WHERE clip_id=? AND status IN ('queued','uploading')").get(clipId));
+  const socialFail = (e) => { if (e instanceof SocialError) fail(e.status || 400, e.message); throw e; };
+  app.get('/api/social', requireUser, (req, res) => {
+    const out = { providers: social.status(req.user.id), targets: social.targets(req.user.id) };
+    if (isAdmin(req.user)) out.redirectUris = Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, social.redirectUri(p)]));
+    res.json(out);
+  });
+  const connectLimit = rateLimit({ windowMs: 10 * 60e3, max: 20 });
+  app.get('/api/social/connect/:provider', connectLimit, (req, res) => {
+    if (!req.user) return res.redirect('/#/entrar');
+    try { res.redirect(social.authUrl(req.params.provider, req.user.id)); } catch (e) {
+      if (!(e instanceof SocialError)) throw e;
+      res.redirect(`/#/cuenta?red=${encodeURIComponent(req.params.provider)}&error=${encodeURIComponent(e.message)}`);
+    }
+  });
+  app.get('/api/social/callback/:provider', asyncH(async (req, res) => {
+    const provider = String(req.params.provider);
+    const back = (q) => res.redirect(`/#/cuenta?red=${encodeURIComponent(provider)}&${q}`);
+    if (!PROVIDERS[provider]) return back(`error=${encodeURIComponent('Red no válida.')}`);
+    if (!req.user) return back(`error=${encodeURIComponent('Tu sesión se cerró. Entra de nuevo y vuelve a conectar.')}`);
+    try {
+      const acc = await social.callback(provider, req.query, req.user.id);
+      back(`ok=${encodeURIComponent(acc.name)}`);
+    } catch (e) {
+      if (!(e instanceof SocialError)) log.error('[redes] conexión', provider, e);
+      back(`error=${encodeURIComponent(e instanceof SocialError ? e.message : 'No se pudo conectar la cuenta. Inténtalo de nuevo.')}`);
+    }
+  }));
+  app.delete('/api/social/:provider', requireUser, (req, res) => {
+    if (!PROVIDERS[req.params.provider]) fail(404, 'Red no válida.');
+    social.disconnect(req.user.id, req.params.provider);
+    res.json({ ok: true });
+  });
+  const publishLimit = rateLimit({ windowMs: 60 * 60e3, max: 60 });
+  app.post('/api/clips/:id/publish', requireUser, publishLimit, (req, res) => {
+    const c = ownClip(req);
+    if (c.status !== 'done' || !c.output_path || !fs.existsSync(c.output_path)) fail(409, 'Primero genera el clip.');
+    if (publishing(c.id)) fail(409, 'Este clip ya se está publicando. Espera a que termine.');
+    const b = req.body || {};
+    const avail = social.targets(req.user.id);
+    const wanted = Array.isArray(b.targets) ? b.targets.slice(0, 20) : [];
+    const targets = [];
+    for (const t of wanted) {
+      const m = avail.find((a) => a.network === t?.network && a.targetId === String(t?.targetId));
+      if (!m) fail(400, 'Una de las redes elegidas ya no está conectada. Recarga la página.');
+      if (!targets.includes(m)) targets.push(m);
+    }
+    if (!targets.length) fail(400, 'Elige al menos una red donde publicar.');
+    const title = String(b.title ?? c.title).trim().slice(0, 100);
+    const description = String(b.description ?? '').trim().slice(0, 2000);
+    const hashtags = [...new Set((Array.isArray(b.hashtags) ? b.hashtags : String(b.hashtags || '').split(/[\s,]+/))
+      .map((h) => String(h).replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '').slice(0, 40)).filter(Boolean))].slice(0, 30);
+    if (!title) fail(400, 'Escribe un título.');
+    const privacy = ['public', 'unlisted', 'private'].includes(b.privacy) ? b.privacy : 'public';
+    try { social.publish(req.user.id, c, { targets, title, description, hashtags, privacy }); } catch (e) { socialFail(e); }
+    res.status(202).json({ publications: social.list([c.id]).map(pubOut) });
+  });
+  app.get('/api/clips/:id/publications', requireUser, (req, res) => {
+    const c = ownClip(req);
+    res.json({ publications: social.list([c.id]).map(pubOut) });
   });
 
   // ---------- Administración (solo correos de ADMIN_EMAILS) ----------

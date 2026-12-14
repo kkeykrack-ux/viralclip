@@ -90,6 +90,33 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   n INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, day)
 );
+CREATE TABLE IF NOT EXISTS social_accounts (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,          -- google | meta | tiktok
+  name TEXT NOT NULL,
+  external_id TEXT,
+  data_enc TEXT NOT NULL,          -- tokens cifrados (AES-256-GCM)
+  needs_reconnect INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, provider)
+);
+CREATE TABLE IF NOT EXISTS publications (
+  id TEXT PRIMARY KEY,
+  clip_id TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  network TEXT NOT NULL,           -- youtube | facebook | instagram | tiktok
+  target_id TEXT,
+  target_name TEXT,
+  status TEXT NOT NULL,            -- queued | uploading | done | error
+  detail TEXT,
+  url TEXT,
+  external_id TEXT,
+  options TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pub_clip ON publications(clip_id);
 CREATE TABLE IF NOT EXISTS webhook_events (
   id TEXT PRIMARY KEY,
   event_type TEXT NOT NULL,

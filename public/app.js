@@ -357,7 +357,7 @@ async function viewVerify(token) {
 
 // ---------------- Panel ----------------
 // Firma de una tarjeta de clip: si cambia, la tarjeta se vuelve a pintar (incluye el % mientras se genera).
-const clipSig = (c) => `${c.status}|${c.renderedAt || ''}|${c.status === 'rendering' || c.status === 'queued' ? c.statusDetail || '' : ''}`;
+const clipSig = (c) => `${c.status}|${c.renderedAt || ''}|${c.status === 'rendering' || c.status === 'queued' ? c.statusDetail || '' : ''}|${(c.publications || []).map((x) => `${x.id}:${x.status}:${x.detail}`).join(',')}`;
 
 const STATUS = {
   queued: ['En cola', 'warn'], analyzing: ['Analizando', 'warn'], ready: ['Listo', 'ok'], error: ['Error', 'err'], live: ['● En directo', 'livechip'],
@@ -772,7 +772,8 @@ function galleryCard(c, p, rank) {
     <div class="gact">
       ${done ? `<a class="ibtn" href="${esc(c.file)}?download=1" title="Descargar MP4">⬇ Descargar</a>`
         : busy ? '' : `<button class="ibtn primary" data-g="render">▶ Generar</button>`}
-      <button class="ibtn" data-g="edit" title="Editar inicio, fin, subtítulos y formato">✂ Editar</button></div></div>`;
+      <button class="ibtn" data-g="edit" title="Editar inicio, fin, subtítulos y formato">✂ Editar</button>
+      ${done ? `<button class="ibtn primary wide" data-g="publish" title="Publicar en TikTok, YouTube, Instagram o Facebook">📤 Publicar en redes${(c.publications || []).some((x) => x.status === 'done') ? ' ✓' : ''}</button>` : ''}</div></div>`;
 }
 const byPotential = (clips) => [...clips].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.start - b.start);
 
@@ -798,6 +799,9 @@ function bindGallery(p) {
       const el = document.querySelector(`#cliplist .clip[data-id="${CSS.escape(card.dataset.id)}"]`);
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1600);
+    } else if (act === 'publish') {
+      const c = (await api('GET', `/api/projects/${p.id}`)).clips.find((x) => x.id === card.dataset.id);
+      if (c) publishDialog(c, p);
     } else if (act === 'render') {
       e.target.disabled = true;
       try { await api('POST', `/api/clips/${card.dataset.id}/render`, {}); viewProject(p.id); } catch (err) {
@@ -958,6 +962,7 @@ async function viewProject(id) {
   const nDone = clips.filter((c) => c.status === 'done').length;
   if (zb) zb.innerHTML = nDone > 1 ? `<a class="btn sm" href="/api/projects/${esc(p.id)}/clips.zip">Descargar todos (${nDone}) · ZIP</a>` : '';
   if (clips.some((c) => c.status === 'queued' || c.status === 'rendering')) schedule(() => viewProject(id), 1500);
+  else if (clips.some(pubPending)) schedule(() => viewProject(id), 3000);
   else if (liveNow) schedule(() => viewProject(id), 4000);
 }
 
@@ -1097,8 +1102,54 @@ function clipCard(c, p) {
     ${c.status === 'error' ? `<p class="notice" style="margin:0">${esc(c.statusDetail)}</p>` : ''}
     ${c.status === 'done' ? `<div class="result"><video src="${esc(c.file)}?v=${c.renderedAt}" controls playsinline preload="metadata"></video>
       <div><span class="chip ok">Clip listo</span><p class="small muted" style="margin:8px 0">MP4 vertical 9:16 · ${state.user.limits.resolution}p${c.subtitles ? ` · con subtítulos (${esc(state.config.captionStyles[c.captionStyle] || '')})` : ''}</p>
-      <a class="btn primary sm" href="${esc(c.file)}?download=1">Descargar MP4</a></div></div>` : ''}
+      <div class="actions" style="margin:0"><a class="btn sm" href="${esc(c.file)}?download=1">Descargar MP4</a><button class="btn primary sm" data-a="publish">📤 Publicar en redes</button></div></div></div>` : ''}
+    ${pubList(c)}
   </div>`;
+}
+
+// ---------- Publicar en redes sociales ----------
+const NET_ICON = { youtube: '▶️', facebook: '📘', instagram: '📸', tiktok: '🎵' };
+function pubList(c) {
+  const pubs = c.publications || [];
+  if (!pubs.length) return '';
+  return `<div class="pubs"><span class="small muted">Publicaciones</span>${pubs.slice(-8).reverse().map((x) => `<div class="pub ${esc(x.status)}">
+    <span>${NET_ICON[x.network] || ''} <b>${esc(x.networkName)}</b>${x.target ? ` · ${esc(x.target)}` : ''}</span>
+    <span class="small">${x.status === 'queued' || x.status === 'uploading' ? '<span class="spin"></span>' : x.status === 'done' ? '✓ ' : '⚠ '}${esc(x.detail || '')}</span>
+    ${x.url ? `<a class="small" href="${esc(x.url)}" target="_blank" rel="noopener">Ver publicación ↗</a>` : ''}</div>`).join('')}</div>`;
+}
+const pubPending = (c) => (c.publications || []).some((x) => x.status === 'queued' || x.status === 'uploading');
+
+async function publishDialog(c, p) {
+  let soc;
+  try { soc = await api('GET', '/api/social'); } catch (e) { return toast(e.message, true); }
+  if (!soc.targets.length) {
+    const any = Object.values(soc.providers).some((x) => x.configured);
+    if (await confirmBox('Conecta tus redes', any
+      ? 'Todavía no conectaste ninguna red social. Conecta TikTok, YouTube, Instagram o Facebook en tu cuenta y vuelve aquí para publicar con un clic.'
+      : 'La publicación en redes aún no está activada en este servidor. El administrador debe configurarla (ver docs/REDES-SOCIALES.md).', any ? 'Conectar redes' : 'Ver mi cuenta', false)) location.hash = '#/cuenta';
+    return;
+  }
+  const copy = postCopies.get(c.id) || c.postCopy || { title: c.title, description: '', hashtags: [] };
+  const nets = soc.targets.map((t, i) => `<label class="check net"><input type="checkbox" name="t${i}" checked> ${NET_ICON[t.network]} <b>${esc({ youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', tiktok: 'TikTok' }[t.network])}</b> <span class="small muted">${esc(t.name || '')}</span></label>`).join('');
+  formBox('Publicar en redes', `<p class="muted small" style="margin:0 0 10px">El clip se sube directamente a tus cuentas. Puedes cerrar esta ventana: verás el avance debajo del clip.</p>
+    <div class="field"><label>Dónde publicar</label><div class="nets">${nets}</div></div>
+    <div class="field"><label for="pt">Título</label><input id="pt" name="title" maxlength="100" value="${esc(copy.title)}"></div>
+    <div class="field"><label for="pd">Descripción</label><textarea id="pd" name="description" rows="3" maxlength="2000">${esc(copy.description)}</textarea></div>
+    <div class="field"><label for="ph">Hashtags</label><input id="ph" name="hashtags" value="${esc((copy.hashtags || []).map((h) => `#${h}`).join(' '))}" placeholder="#viral #parati"></div>
+    <div class="field"><label for="pp">Quién puede verlo</label><select id="pp" name="privacy">
+      <option value="public">Público</option><option value="unlisted">Oculto (solo con el enlace · YouTube)</option><option value="private">Privado (solo yo)</option></select></div>
+    <p class="small muted" style="margin:0">Al publicar aceptas las normas de cada red. Publica solo contenido tuyo o que tengas permiso para usar.</p>`,
+  'Publicar ahora', async (f) => {
+    const targets = soc.targets.filter((_, i) => f[`t${i}`].checked).map((t) => ({ network: t.network, targetId: t.targetId }));
+    if (!targets.length) throw new Error('Marca al menos una red.');
+    await api('POST', `/api/clips/${c.id}/publish`, {
+      targets, title: f.title.value, description: f.description.value,
+      hashtags: f.hashtags.value.split(/[\s,]+/).filter(Boolean), privacy: f.privacy.value,
+    });
+    toast(`Publicando en ${targets.length} ${targets.length === 1 ? 'red' : 'redes'}…`);
+    setTimeout(() => viewProject(p.id), 300);
+    return true;
+  }, true);
 }
 
 async function onClipAction(e, p) {
@@ -1138,6 +1189,11 @@ async function onClipAction(e, p) {
       b.textContent = label;
     }
     b.disabled = false;
+    return;
+  }
+  if (a === 'publish') {
+    const c = (await api('GET', `/api/projects/${p.id}`)).clips.find((x) => x.id === id);
+    if (c) publishDialog(c, p);
     return;
   }
   if (a === 'preview') {
@@ -1267,6 +1323,7 @@ async function viewAccount() {
       <div><span class="small muted">Uso este mes</span><div>${user.usage.videos} de ${user.limits.videosPerMonth} videos</div></div>
       <div><button class="btn" id="logout">Cerrar sesión</button></div>
     </div>
+    <div class="card" id="social"><h3>Redes sociales</h3><p class="muted small">Conecta tus cuentas para publicar tus clips con un clic. Iniciarás sesión en la página oficial de cada red: nunca vemos tu contraseña.</p><div id="socials"><span class="spin"></span></div></div>
     <div class="card"><h3>Cambiar contraseña</h3>
       <form id="pw" novalidate>
         <div class="field"><label for="cur">Contraseña actual</label><input id="cur" type="password" autocomplete="current-password" required></div>
@@ -1281,6 +1338,11 @@ async function viewAccount() {
         <p class="err" id="delerr"></p><button class="btn danger">Eliminar mi cuenta</button>
       </form>
     </div></div>`;
+  const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (qs.get('ok')) toast(`Cuenta conectada: ${qs.get('ok')}. Ya puedes publicar tus clips.`);
+  if (qs.get('error')) toast(qs.get('error'), true);
+  if (qs.get('ok') || qs.get('error')) { history.replaceState(null, '', '#/cuenta'); $('#social').scrollIntoView({ block: 'center' }); }
+  loadSocial();
   $('#logout').onclick = async () => {
     await api('POST', '/api/auth/logout').catch(() => {});
     state.user = null; renderNav(); location.hash = '#/';
@@ -1306,6 +1368,29 @@ async function viewAccount() {
       if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
       state.user = null; renderNav(); toast('Tu cuenta fue eliminada.'); location.hash = '#/';
     } catch (err) { $('#delerr').textContent = err.message; b.disabled = false; }
+  };
+}
+
+const PROV_ICON = { google: '▶️', meta: '📘📸', tiktok: '🎵' };
+async function loadSocial() {
+  const box = $('#socials');
+  if (!box) return;
+  let soc;
+  try { soc = await api('GET', '/api/social'); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  box.innerHTML = `<div class="socials">${Object.entries(soc.providers).map(([k, x]) => `<div class="soc">
+    <div><b>${PROV_ICON[k]} ${esc(x.name)}</b><div class="small muted">${!x.configured ? 'No disponible todavía en este servidor'
+      : x.connected ? `${x.needsReconnect ? '<span style="color:var(--warn)">⚠ Vuelve a conectar · </span>' : '✓ Conectado · '}${esc(x.account || '')}${k === 'meta' ? ` · ${x.pages.length} ${x.pages.length === 1 ? 'página' : 'páginas'}, ${x.instagram.length} Instagram` : ''}`
+      : 'Sin conectar'}</div>
+      ${k === 'meta' && x.connected && !x.instagram.length ? '<div class="small muted">Para Instagram, usa una cuenta profesional vinculada a tu página de Facebook y vuelve a conectar.</div>' : ''}
+      ${soc.redirectUris && !x.configured ? `<div class="small muted">Admin: URL de redirección <code>${esc(soc.redirectUris[k])}</code></div>` : ''}</div>
+    <div class="actions" style="margin:0">${x.configured ? `<a class="btn ${x.connected && !x.needsReconnect ? '' : 'primary'} sm" href="/api/social/connect/${k}">${x.connected ? 'Volver a conectar' : 'Conectar'}</a>` : ''}
+      ${x.connected ? `<button class="btn ghost sm" data-off="${k}">Desconectar</button>` : ''}</div></div>`).join('')}</div>
+    ${soc.redirectUris ? '<p class="small muted" style="margin:10px 0 0">Guía para activar cada red: <code>docs/REDES-SOCIALES.md</code></p>' : ''}`;
+  box.onclick = async (e) => {
+    const b = e.target.closest('[data-off]');
+    if (!b) return;
+    if (!(await confirmBox('¿Desconectar esta red?', 'Ya no se podrá publicar en ella hasta que la vuelvas a conectar. Lo ya publicado no se borra.', 'Desconectar'))) return;
+    try { await api('DELETE', `/api/social/${b.dataset.off}`); toast('Red desconectada.'); loadSocial(); } catch (err) { toast(err.message, true); }
   };
 }
 

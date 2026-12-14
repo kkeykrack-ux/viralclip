@@ -79,6 +79,41 @@ export function getConfig(env = process.env) {
       planYearly: env.PAYPAL_PLAN_YEARLY || '',
       webhookId: env.PAYPAL_WEBHOOK_ID || '',
     },
+    // Publicar en redes sociales (ver docs/REDES-SOCIALES.md). Cada red se activa al poner sus claves.
+    social: socialConfig(env, dataDir),
+  };
+}
+
+function socialConfig(env, dataDir) {
+  const v = env.META_GRAPH_VERSION || 'v23.0';
+  // SOCIAL_TEST_BASE: solo para pruebas automáticas (envía todo a un servidor simulado).
+  const t = (env.SOCIAL_TEST_BASE || '').replace(/\/$/, '');
+  return {
+    secret: env.SOCIAL_SECRET || '',
+    keyFile: path.join(dataDir, 'social.key'),
+    google: {
+      clientId: env.GOOGLE_CLIENT_ID || '',
+      clientSecret: env.GOOGLE_CLIENT_SECRET || '',
+      authUrl: t ? `${t}/google/auth` : 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenUrl: t ? `${t}/google/token` : 'https://oauth2.googleapis.com/token',
+      apiBase: t ? `${t}/google/api` : 'https://www.googleapis.com/youtube/v3',
+      uploadBase: t ? `${t}/google/upload` : 'https://www.googleapis.com/upload/youtube/v3',
+    },
+    meta: {
+      appId: env.META_APP_ID || '',
+      appSecret: env.META_APP_SECRET || '',
+      version: v,
+      dialogUrl: t ? `${t}/meta/dialog` : `https://www.facebook.com/${v}/dialog/oauth`,
+      graph: t ? `${t}/meta/graph/${v}` : `https://graph.facebook.com/${v}`,
+      graphVideo: t ? `${t}/meta/graph-video/${v}` : `https://graph-video.facebook.com/${v}`,
+      rupload: t ? `${t}/meta/rupload` : 'https://rupload.facebook.com',
+    },
+    tiktok: {
+      clientKey: env.TIKTOK_CLIENT_KEY || '',
+      clientSecret: env.TIKTOK_CLIENT_SECRET || '',
+      authUrl: t ? `${t}/tiktok/auth` : 'https://www.tiktok.com/v2/auth/authorize/',
+      apiBase: t ? `${t}/tiktok/api` : 'https://open.tiktokapis.com',
+    },
   };
 }
 
