@@ -237,15 +237,15 @@ local function refrescar()
 	for id, t in pairs(tarjetas) do
 		local tengo = inventario:FindFirstChild(id)
 		if not tengo then
-			t.boton.Text = "🪙 " .. t.precio
-			t.boton.BackgroundColor3 = monedas.Value >= t.precio
+			t.botonCompra.Text = "🪙 " .. t.precio
+			t.botonCompra.BackgroundColor3 = monedas.Value >= t.precio
 				and Color3.fromRGB(40, 180, 80) or Color3.fromRGB(110, 110, 120)
 		elseif tengo.Value then
-			t.boton.Text = "Quitar"
-			t.boton.BackgroundColor3 = Color3.fromRGB(230, 120, 30)
+			t.botonCompra.Text = "Quitar"
+			t.botonCompra.BackgroundColor3 = Color3.fromRGB(230, 120, 30)
 		else
-			t.boton.Text = "Equipar"
-			t.boton.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+			t.botonCompra.Text = "Equipar"
+			t.botonCompra.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
 		end
 	end
 end
