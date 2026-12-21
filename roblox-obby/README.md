@@ -1,0 +1,49 @@
+# 🏃 Obby Aventura: juego de Roblox
+
+Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No hace falta modelar nada.
+
+## Qué incluye
+- **12 etapas** que se vuelven más difíciles poco a poco, con 5 tipos de obstáculo:
+  - 🟦 **Saltos**: plataformas cada vez más pequeñas y separadas
+  - 🔥 **Lava**: un pasillo con franjas de lava que hay que saltar
+  - 🌀 **Barra giratoria**: un disco con una barra mortal que gira
+  - 🧊 **Plataformas que desaparecen**: se borran poco después de pisarlas
+  - 🪜 **Escalera**: hay que trepar para subir
+- ✅ **Checkpoints**: al morir vuelves a la última etapa que alcanzaste
+- 🪙 **Monedas** para recoger y 🏁 **meta** con premio
+- 🏆 **Tabla de puntos** (Etapa y Monedas)
+- 💾 **Guardado del progreso** entre partidas
+- 📢 Avisos en pantalla y botón para **volver al inicio**
+
+## Cómo instalarlo en Roblox Studio (unos 5 minutos)
+
+1. Abre **Roblox Studio** y crea un juego nuevo con la plantilla **Baseplate**.
+2. En el panel **Explorer**, pasa el ratón por encima de **ServerScriptService**, pulsa **+** y elige **Script**.
+   Borra lo que trae y pega todo el contenido de `ObbyServidor.server.lua`.
+3. Abre **StarterPlayer** → pasa el ratón por **StarterPlayerScripts** → **+** → **LocalScript**.
+   Borra lo que trae y pega todo el contenido de `ObbyPantalla.client.lua`.
+4. Pulsa **Play** ▶️. El mapa aparece solo y apareces en la salida.
+
+### Para que funcione el guardado
+Primero publica el juego (**File → Publish to Roblox**). Después ve a **Home → Game Settings → Security** y activa
+**Enable Studio Access to API Services**. Sin esto el juego funciona igual, pero no guarda el progreso.
+
+## Cómo personalizarlo
+Al principio de `ObbyServidor.server.lua` está el bloque `CONFIG`:
+
+| Opción | Qué hace |
+|---|---|
+| `ETAPAS` | Número de etapas (prueba con 20) |
+| `SEMILLA` | Cambia el número y obtendrás un mapa distinto |
+| `MONEDAS_POR_META` | Premio por terminar |
+| `SEGUNDOS_MONEDA` | Tiempo en que reaparece una moneda |
+| `GUARDAR_PROGRESO` | `true` o `false` |
+
+También puedes cambiar los colores de la lista `COLORES`.
+
+## Ideas para seguir mejorándolo
+- Una **tienda** para gastar monedas en velocidad, salto extra o un rastro de colores
+- **Pases de juego** (Game Passes), por ejemplo para saltar una etapa
+- Más obstáculos: plataformas que se mueven, trampolines o cintas transportadoras
+- Música de fondo y sonidos al recoger monedas
+- Un cronómetro con récord personal
