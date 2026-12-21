@@ -29,6 +29,13 @@ Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No h
   - Cada jugador tiene su **récord personal**, que se guarda y aparece en la tabla de puntos.
   - Un **tablero con los 10 mejores tiempos** de todos los jugadores, junto a la salida.
   - Para volver a competir, pulsa **↺ Volver al inicio**.
+- 🎵 **Música y sonidos**:
+  - Música alegre de fondo, con un botón **🔊 Música** para silenciarla.
+  - Efectos para monedas, checkpoints, salida, meta, nuevo récord, compras y botones.
+  - Las plataformas que desaparecen crujen, y ese sonido lo oyen los jugadores que están cerca.
+  - Usa sonidos que trae Roblox, así que funciona sin subir nada.
+    Si quieres una canción de verdad, busca una en **Toolbox → Audio**, copia su ID y ponlo en
+    `MUSICA_ID` al principio de la sección de música de `ObbyPantalla.client.lua` (por ejemplo `"rbxassetid://1234567890"`).
 
 ## Cómo instalarlo en Roblox Studio (unos 5 minutos)
 
@@ -59,4 +66,3 @@ También puedes cambiar los colores de la lista `COLORES`, y los nombres y preci
 ## Ideas para seguir mejorándolo
 - **Pases de juego** (Game Passes), por ejemplo para saltar una etapa
 - Más obstáculos: plataformas que se mueven, trampolines o cintas transportadoras
-- Música de fondo y sonidos al recoger monedas

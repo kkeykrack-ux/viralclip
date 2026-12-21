@@ -66,6 +66,7 @@ local reiniciar = remoto("Reiniciar")
 local comprar = remoto("Comprar")
 local equipar = remoto("Equipar")
 local abrirTienda = remoto("AbrirTienda")
+local sonido = remoto("Sonido") -- le dice a la pantalla del jugador qué sonido tocar
 
 -- El catálogo se publica en ReplicatedStorage para que la pantalla lo muestre
 local catalogo = remotos:FindFirstChild("Catalogo") or Instance.new("Folder")
@@ -183,6 +184,7 @@ local function crearMoneda(arriba)
 		if not stats then return end
 		activa = false
 		stats.Monedas.Value += 1
+		sonido:FireClient(jugador, "Moneda")
 		m.Transparency = 1
 		task.wait(CONFIG.SEGUNDOS_MONEDA)
 		m.Transparency = 0
@@ -194,9 +196,15 @@ end
 local function hacerDesaparecer(parte, retraso)
 	local ocupada = false
 	local original = parte.Transparency
+	local crujido = Instance.new("Sound") -- sonido 3D: lo oyen los que están cerca
+	crujido.SoundId = "rbxasset://sounds/snap.mp3"
+	crujido.Volume = 0.7
+	crujido.RollOffMaxDistance = 60
+	crujido.Parent = parte
 	parte.Touched:Connect(function(hit)
 		if ocupada or not humanoideDe(hit) then return end
 		ocupada = true
+		crujido:Play()
 		TweenService:Create(parte, TweenInfo.new(retraso), { Transparency = 0.85 }):Play()
 		task.wait(retraso)
 		parte.CanCollide = false
@@ -422,6 +430,7 @@ local function crearCheckpoint(n, cursorAntes, esMeta)
 		stats.Etapa.Value = n
 		if esMeta then
 			stats.Monedas.Value += CONFIG.MONEDAS_POR_META
+			sonido:FireClient(jugador, "Meta")
 			local tiempoTexto = alTerminar(jugador)
 			notificar:FireClient(jugador, "🏆 ¡Completaste el obby! +" .. CONFIG.MONEDAS_POR_META .. " monedas"
 				.. (tiempoTexto and ("\n" .. tiempoTexto) or ""), true)
@@ -431,6 +440,7 @@ local function crearCheckpoint(n, cursorAntes, esMeta)
 				end
 			end
 		else
+			sonido:FireClient(jugador, "Checkpoint")
 			notificar:FireClient(jugador, "✅ Checkpoint " .. n .. " de " .. (CONFIG.ETAPAS - 1))
 		end
 	end)
@@ -588,6 +598,7 @@ alTerminar = function(jugador)
 	if stats then stats["Récord"].Value = formatearTiempo(t) end
 	task.spawn(registrarRecord, jugador, t)
 	task.spawn(guardar, jugador)
+	sonido:FireClient(jugador, "Record")
 	return "🥇 ¡Nuevo récord! " .. formatearTiempo(t)
 end
 
@@ -597,6 +608,7 @@ lineaSalida.Touched:Connect(function(hit)
 	if not stats or stats.Etapa.Value ~= 0 or jugador:GetAttribute("InicioCarrera") then return end
 	jugador:SetAttribute("TiempoFinal", nil)
 	jugador:SetAttribute("InicioCarrera", workspace:GetServerTimeNow())
+	sonido:FireClient(jugador, "Salida")
 end)
 
 task.spawn(function()
@@ -803,6 +815,7 @@ comprar.OnServerEvent:Connect(function(jugador, id)
 	if not articulo or not stats or not inv or inv:FindFirstChild(id) then return end
 	local faltan = articulo.Precio - stats.Monedas.Value
 	if faltan > 0 then
+		sonido:FireClient(jugador, "Error")
 		notificar:FireClient(jugador, "🪙 Te faltan " .. faltan .. " monedas")
 		return
 	end
@@ -812,6 +825,7 @@ comprar.OnServerEvent:Connect(function(jugador, id)
 	v.Value = true
 	v.Parent = inv
 	aplicarEfectos(jugador)
+	sonido:FireClient(jugador, "Compra")
 	notificar:FireClient(jugador, "🛍️ ¡Compraste " .. articulo.Nombre .. "!", true)
 	task.spawn(guardar, jugador)
 end)

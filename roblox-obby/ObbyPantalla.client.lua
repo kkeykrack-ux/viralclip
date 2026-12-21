@@ -322,3 +322,133 @@ RunService.RenderStepped:Connect(function()
 	local mejor = jugador:GetAttribute("MejorTiempo")
 	recordTexto.Text = mejor and ("🥇 Tu récord: " .. formatearTiempo(mejor)) or "🥇 Sin récord todavía"
 end)
+
+----------------------------------------------------------------------
+-- MÚSICA Y SONIDOS
+-- Se usan sonidos que vienen dentro de Roblox (rbxasset://), así que
+-- funcionan sin subir nada. La música se toca nota a nota cambiando el
+-- tono de un sonido corto, como un pequeño sintetizador.
+----------------------------------------------------------------------
+local SONIDO = {
+	-- Si quieres música de verdad, busca una canción en la Creator Store
+	-- (Toolbox > Audio), copia su ID y ponlo aquí, por ejemplo:
+	-- MUSICA_ID = "rbxassetid://1234567890",
+	MUSICA_ID = "",
+	VOLUMEN_MUSICA = 0.25,
+	VOLUMEN_EFECTOS = 0.6,
+	TEMPO = 150, -- pulsos por minuto de la melodía
+}
+
+local SoundService = game:GetService("SoundService")
+local Debris = game:GetService("Debris")
+local sonidoRemoto = remotos:WaitForChild("Sonido")
+
+local PING = "rbxasset://sounds/electronicpingshort.mp3"
+local VICTORIA = "rbxasset://sounds/victory.mp3"
+local CLIC = "rbxasset://sounds/button.mp3"
+
+-- Toca un sonido una vez. "semitonos" sube o baja el tono (12 = una octava).
+local function sonar(id, volumen, semitonos)
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = volumen or SONIDO.VOLUMEN_EFECTOS
+	s.PlaybackSpeed = 2 ^ ((semitonos or 0) / 12)
+	s.Parent = SoundService
+	s:Play()
+	Debris:AddItem(s, 6)
+end
+
+local function arpegio(notas, pausa)
+	task.spawn(function()
+		for _, n in ipairs(notas) do
+			sonar(PING, SONIDO.VOLUMEN_EFECTOS, n)
+			task.wait(pausa)
+		end
+	end)
+end
+
+local EFECTOS = {
+	Moneda = function() sonar(PING, 0.7, 8) end,
+	Checkpoint = function() arpegio({ 0, 4, 7, 12 }, 0.07) end,
+	Meta = function() sonar(VICTORIA, 0.9) end,
+	Record = function()
+		task.delay(1.2, function() arpegio({ 0, 4, 7, 12, 16, 19, 24 }, 0.06) end)
+	end,
+	Salida = function()
+		sonar(PING, 0.7, 0)
+		task.delay(0.15, function() sonar(PING, 0.7, 7) end)
+	end,
+	Compra = function() arpegio({ 7, 12, 19 }, 0.06) end,
+	Error = function() sonar(CLIC, 0.7, -8) end,
+}
+
+sonidoRemoto.OnClientEvent:Connect(function(nombre)
+	local efecto = EFECTOS[nombre]
+	if efecto then efecto() end
+end)
+
+-- Clic al pulsar los botones de la pantalla
+for _, b in ipairs({ boton, botonTienda, cerrar }) do
+	b.Activated:Connect(function() sonar(CLIC, 0.4) end)
+end
+
+-- Música de fondo
+local musicaActiva = true
+
+-- Melodía alegre de 4 compases (acordes Do - Sol - La menor - Fa).
+-- Cada número es una nota en semitonos; false = silencio.
+local MELODIA = {
+	0, false, 4, false, 7, 4, 0, false,
+	2, false, -1, false, -5, -1, 2, false,
+	0, false, -3, false, 4, 0, -3, false,
+	-3, 0, 5, 4, 2, 0, 2, false,
+}
+local BAJO = { -12, -17, -15, -19 } -- una nota grave por compás
+
+local cancion = nil
+if SONIDO.MUSICA_ID ~= "" then
+	cancion = Instance.new("Sound")
+	cancion.SoundId = SONIDO.MUSICA_ID
+	cancion.Looped = true
+	cancion.Volume = SONIDO.VOLUMEN_MUSICA
+	cancion.Parent = SoundService
+	cancion:Play()
+else
+	task.spawn(function()
+		local paso = 60 / SONIDO.TEMPO / 2 -- corcheas
+		local inicioMusica = os.clock()
+		local i = 0
+		while true do
+			if musicaActiva then
+				local idx = i % #MELODIA
+				local nota = MELODIA[idx + 1]
+				if nota then sonar(PING, SONIDO.VOLUMEN_MUSICA, nota) end
+				if idx % 4 == 0 then
+					local compas = math.floor(idx / 8) + 1
+					sonar(PING, SONIDO.VOLUMEN_MUSICA * 1.6, BAJO[compas])
+				end
+			end
+			i += 1
+			-- espera calculada desde el inicio para que el ritmo no se desfase
+			task.wait(math.max(0, inicioMusica + i * paso - os.clock()))
+		end
+	end)
+end
+
+local botonMusica = texto({
+	Clase = "TextButton",
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 16, 1, -128),
+	Size = UDim2.fromOffset(190, 46),
+	BackgroundTransparency = 0,
+	BackgroundColor3 = Color3.fromRGB(90, 70, 200),
+	Text = "🔊 Música",
+	Parent = gui,
+})
+redondear(botonMusica, 12)
+botonMusica.Activated:Connect(function()
+	musicaActiva = not musicaActiva
+	botonMusica.Text = musicaActiva and "🔊 Música" or "🔇 Música"
+	if cancion then cancion.Playing = musicaActiva end
+	sonar(CLIC, 0.4)
+end)
