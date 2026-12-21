@@ -275,7 +275,6 @@ abrirTienda.OnClientEvent:Connect(function() mostrarTienda(true) end)
 -- CRONÓMETRO (abajo en el centro)
 ----------------------------------------------------------------------
 local RunService = game:GetService("RunService")
-local etapa = jugador:WaitForChild("leaderstats"):WaitForChild("Etapa")
 
 local function formatearTiempo(t)
 	local minutos = math.floor(t / 60)
@@ -314,14 +313,14 @@ RunService.RenderStepped:Connect(function()
 	elseif final then
 		reloj.Text = "🏁 " .. formatearTiempo(final)
 		reloj.TextColor3 = Color3.fromRGB(255, 215, 0)
-	elseif etapa.Value == 0 then
+	elseif jugador:GetAttribute("EnInicio") then
 		reloj.Text = "⏱️ ¡Cruza la SALIDA!"
 		reloj.TextColor3 = Color3.fromRGB(150, 255, 170)
 	else
 		reloj.Text = "Vuelve al inicio para competir"
 		reloj.TextColor3 = Color3.fromRGB(200, 200, 220)
 	end
-	local mejor = jugador:GetAttribute("MejorTiempo")
+	local mejor = jugador:GetAttribute("MejorTiempo_" .. (jugador:GetAttribute("MundoActual") or 1))
 	recordTexto.Text = mejor and ("🥇 Tu récord: " .. formatearTiempo(mejor)) or "🥇 Sin récord todavía"
 end)
 
@@ -373,6 +372,7 @@ local EFECTOS = {
 	Moneda = function() sonar(PING, 0.7, 8) end,
 	Checkpoint = function() arpegio({ 0, 4, 7, 12 }, 0.07) end,
 	Meta = function() sonar(VICTORIA, 0.9) end,
+	Mundo = function() arpegio({ 0, 7, 12, 7, 12, 19, 24 }, 0.09) end,
 	Record = function()
 		task.delay(1.2, function() arpegio({ 0, 4, 7, 12, 16, 19, 24 }, 0.06) end)
 	end,
@@ -396,6 +396,11 @@ end
 
 -- Música de fondo
 local musicaActiva = true
+local carpetaMundos = remotos:WaitForChild("Mundos")
+local function tonoMundo()
+	local c = carpetaMundos:FindFirstChild(tostring(jugador:GetAttribute("MundoActual") or 1))
+	return c and c:GetAttribute("Tono") or 0
+end
 
 -- Melodía alegre de 4 compases (acordes Do - Sol - La menor - Fa).
 -- Cada número es una nota en semitonos; false = silencio.
@@ -424,10 +429,11 @@ else
 			if musicaActiva then
 				local idx = i % #MELODIA
 				local nota = MELODIA[idx + 1]
-				if nota then sonar(PING, SONIDO.VOLUMEN_MUSICA, nota) end
+				local tono = tonoMundo()
+				if nota then sonar(PING, SONIDO.VOLUMEN_MUSICA, nota + tono) end
 				if idx % 4 == 0 then
 					local compas = math.floor(idx / 8) + 1
-					sonar(PING, SONIDO.VOLUMEN_MUSICA * 1.6, BAJO[compas])
+					sonar(PING, SONIDO.VOLUMEN_MUSICA * 1.6, BAJO[compas] + tono)
 				end
 			end
 			i += 1
@@ -536,7 +542,6 @@ end)
 ----------------------------------------------------------------------
 local MarketplaceService = game:GetService("MarketplaceService")
 local carpetaPases = remotos:WaitForChild("Pases")
-local ultimaEtapa = (carpetaPases:GetAttribute("Etapas") or 12) - 1
 
 texto({ -- título de la sección
 	Size = UDim2.new(1, -8, 0, 40),
@@ -560,7 +565,7 @@ local function refrescarPases()
 		elseif c:GetAttribute("Tipo") == "Pase" and jugador:GetAttribute("Pase_" .. c.Name) then
 			t.boton.Text = "✓ Es tuyo"
 			t.boton.BackgroundColor3 = Color3.fromRGB(40, 180, 80)
-		elseif c.Name == "SaltarEtapa" and etapa.Value >= ultimaEtapa then
+		elseif c.Name == "SaltarEtapa" and not jugador:GetAttribute("PuedeSaltar") then
 			t.boton.Text = "¡Ya casi llegas!"
 			t.boton.BackgroundColor3 = gris
 		else
@@ -618,14 +623,173 @@ for _, c in ipairs(carpetaPases:GetChildren()) do
 			if not jugador:GetAttribute("Pase_" .. c.Name) then
 				MarketplaceService:PromptGamePassPurchase(jugador, idRoblox)
 			end
-		elseif not (c.Name == "SaltarEtapa" and etapa.Value >= ultimaEtapa) then
+		elseif not (c.Name == "SaltarEtapa" and not jugador:GetAttribute("PuedeSaltar")) then
 			MarketplaceService:PromptProductPurchase(jugador, idRoblox)
 		end
 	end)
 end
 
 jugador.AttributeChanged:Connect(function(nombre)
-	if nombre:sub(1, 5) == "Pase_" then refrescarPases() end
+	if nombre:sub(1, 5) == "Pase_" or nombre == "PuedeSaltar" then refrescarPases() end
 end)
-etapa.Changed:Connect(refrescarPases)
 refrescarPases()
+
+----------------------------------------------------------------------
+-- MUNDOS: ambiente de cada mundo y selector para viajar entre ellos
+----------------------------------------------------------------------
+local Lighting = game:GetService("Lighting")
+local irAMundo = remotos:WaitForChild("IrAMundo")
+
+-- Luz y niebla de cada mundo. Solo cambia en la pantalla de este jugador.
+local AMBIENTE_NORMAL = {
+	ClockTime = Lighting.ClockTime,
+	Brightness = Lighting.Brightness,
+	OutdoorAmbient = Lighting.OutdoorAmbient,
+	FogEnd = Lighting.FogEnd,
+	FogColor = Lighting.FogColor,
+}
+local AMBIENTES = {
+	["2"] = { -- Hielo: tarde fría con niebla
+		ClockTime = 16, Brightness = 2.5, OutdoorAmbient = Color3.fromRGB(170, 195, 235),
+		FogEnd = 450, FogColor = Color3.fromRGB(205, 228, 255),
+	},
+	["3"] = { -- Espacio: de noche, con estrellas
+		ClockTime = 0, Brightness = 1, OutdoorAmbient = Color3.fromRGB(70, 55, 130),
+		FogEnd = 100000, FogColor = Color3.fromRGB(10, 5, 30),
+	},
+}
+
+local function aplicarAmbiente()
+	local m = tostring(jugador:GetAttribute("MundoActual") or 1)
+	local destino = AMBIENTES[m] or AMBIENTE_NORMAL
+	TweenService:Create(Lighting, TweenInfo.new(1.5), destino):Play()
+	-- La gravedad de tu propio personaje la calcula tu pantalla: en el espacio flotas
+	local config = carpetaMundos:FindFirstChild(m)
+	workspace.Gravity = config and config:GetAttribute("Gravedad") or 196.2
+end
+jugador:GetAttributeChangedSignal("MundoActual"):Connect(aplicarAmbiente)
+aplicarAmbiente()
+
+-- Botón y ventana del selector
+local botonMundos = texto({
+	Clase = "TextButton",
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 16, 1, -184),
+	Size = UDim2.fromOffset(190, 46),
+	BackgroundTransparency = 0,
+	BackgroundColor3 = Color3.fromRGB(0, 160, 120),
+	Text = "🌍 Mundos",
+	Parent = gui,
+})
+redondear(botonMundos, 12)
+
+local ventanaMundos = Instance.new("Frame")
+ventanaMundos.AnchorPoint = Vector2.new(0.5, 0.5)
+ventanaMundos.Position = UDim2.fromScale(0.5, 0.5)
+ventanaMundos.Size = UDim2.fromScale(0.9, 0.7)
+ventanaMundos.BackgroundColor3 = Color3.fromRGB(20, 40, 50)
+ventanaMundos.Visible = false
+ventanaMundos.ZIndex = 10
+ventanaMundos.Parent = gui
+redondear(ventanaMundos, 18)
+local limiteMundos = Instance.new("UISizeConstraint")
+limiteMundos.MaxSize = Vector2.new(520, 400)
+limiteMundos.Parent = ventanaMundos
+
+texto({
+	Position = UDim2.fromOffset(16, 12), Size = UDim2.new(1, -80, 0, 40),
+	TextXAlignment = Enum.TextXAlignment.Left, Text = "🌍 Mundos", Parent = ventanaMundos,
+})
+local cerrarMundos = texto({
+	Clase = "TextButton", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 12),
+	Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 0,
+	BackgroundColor3 = Color3.fromRGB(200, 60, 60), Text = "X", Parent = ventanaMundos,
+})
+redondear(cerrarMundos, 10)
+
+local listaMundos = Instance.new("ScrollingFrame")
+listaMundos.Position = UDim2.fromOffset(12, 66)
+listaMundos.Size = UDim2.new(1, -24, 1, -78)
+listaMundos.BackgroundTransparency = 1
+listaMundos.BorderSizePixel = 0
+listaMundos.ScrollBarThickness = 6
+listaMundos.CanvasSize = UDim2.new()
+listaMundos.AutomaticCanvasSize = Enum.AutomaticSize.Y
+listaMundos.Parent = ventanaMundos
+local ordenMundos = Instance.new("UIListLayout")
+ordenMundos.Padding = UDim.new(0, 8)
+ordenMundos.SortOrder = Enum.SortOrder.LayoutOrder
+ordenMundos.Parent = listaMundos
+
+local tarjetasMundo = {} -- número de mundo -> botón
+
+for _, c in ipairs(carpetaMundos:GetChildren()) do
+	local numero = tonumber(c.Name)
+	local tarjeta = Instance.new("Frame")
+	tarjeta.Size = UDim2.new(1, -8, 0, 78)
+	tarjeta.LayoutOrder = numero
+	tarjeta.BackgroundColor3 = Color3.fromRGB(35, 65, 80)
+	tarjeta.Parent = listaMundos
+	redondear(tarjeta, 12)
+	texto({ Position = UDim2.fromOffset(8, 9), Size = UDim2.fromOffset(60, 60), Text = c:GetAttribute("Icono") or "🌍", Parent = tarjeta })
+	texto({
+		Position = UDim2.fromOffset(76, 8), Size = UDim2.new(1, -220, 0, 30),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = numero .. ". " .. (c:GetAttribute("Nombre") or "") .. "  (" .. (c:GetAttribute("Etapas") or 0) .. " etapas)",
+		Parent = tarjeta,
+	})
+	texto({
+		Position = UDim2.fromOffset(76, 40), Size = UDim2.new(1, -220, 0, 28),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(190, 220, 230),
+		Font = Enum.Font.Gotham, Text = c:GetAttribute("Descripcion") or "", Parent = tarjeta,
+	})
+	local botonIr = texto({
+		Clase = "TextButton", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(126, 48), BackgroundTransparency = 0, Parent = tarjeta,
+	})
+	redondear(botonIr, 10)
+	botonIr.Activated:Connect(function()
+		sonar(CLIC, 0.4)
+		if numero <= (jugador:GetAttribute("MundoMax") or 1) then
+			irAMundo:FireServer(numero)
+			ventanaMundos.Visible = false
+		else
+			sonar(CLIC, 0.7, -8)
+		end
+	end)
+	tarjetasMundo[numero] = botonIr
+end
+
+local function refrescarMundos()
+	local maximo = jugador:GetAttribute("MundoMax") or 1
+	local actual = jugador:GetAttribute("MundoActual") or 1
+	for numero, b in pairs(tarjetasMundo) do
+		if numero > maximo then
+			b.Text = "🔒 Bloqueado"
+			b.BackgroundColor3 = Color3.fromRGB(110, 110, 120)
+		elseif numero == actual then
+			b.Text = "Estás aquí"
+			b.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+		else
+			b.Text = "Ir ➜"
+			b.BackgroundColor3 = Color3.fromRGB(40, 180, 80)
+		end
+	end
+end
+jugador.AttributeChanged:Connect(function(nombre)
+	if nombre == "MundoMax" or nombre == "MundoActual" then refrescarMundos() end
+end)
+refrescarMundos()
+
+botonMundos.Activated:Connect(function()
+	sonar(CLIC, 0.4)
+	ventanaMundos.Visible = not ventanaMundos.Visible
+	if ventanaMundos.Visible then
+		ventana.Visible = false -- cierra la tienda si estaba abierta
+		refrescarMundos()
+	end
+end)
+cerrarMundos.Activated:Connect(function()
+	sonar(CLIC, 0.4)
+	ventanaMundos.Visible = false
+end)

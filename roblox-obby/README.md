@@ -3,7 +3,18 @@
 Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No hace falta modelar nada.
 
 ## Qué incluye
-- **12 etapas** que se vuelven más difíciles poco a poco, con 9 tipos de obstáculo:
+- 🌍 **3 mundos** que se desbloquean al llegar a la meta del anterior (32 etapas en total):
+
+  | Mundo | Etapas | Cómo es |
+  |---|---|---|
+  | 🌳 Pradera | 12 | El obby clásico: saltos, lava, trampolines, cintas, péndulos… |
+  | ❄️ Hielo | 10 | Niebla, agua helada y **carámbanos** que caen (la sombra azul avisa dónde) |
+  | 🚀 Espacio | 10 | De noche, **gravedad baja** (saltas flotando) y **láseres** que se encienden y apagan |
+
+  - El botón **🌍 Mundos** te lleva a cualquier mundo que ya hayas desbloqueado.
+  - Cada mundo tiene su salida, su cronómetro, su tablero de récords y su tienda.
+  - El premio de cada meta crece: 25, 50 y 75 monedas.
+- 🧱 **11 tipos de obstáculo**:
   - 🟦 **Saltos**: plataformas cada vez más pequeñas y separadas
   - 🔥 **Lava**: un pasillo con franjas de lava que hay que saltar
   - 🤸 **Trampolines**: te lanzan hacia plataformas altas
@@ -13,9 +24,11 @@ Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No h
   - 🚡 **Plataformas móviles**: una te lleva por encima de un gran hueco y otras van de lado a lado
   - 🪜 **Escalera**: hay que trepar para subir
   - 🪓 **Péndulos**: hachas de lava que se balancean sobre un puente estrecho
+  - 🧊 **Carámbanos** (Hielo): picos que caen del techo
+  - 🔴 **Láseres** (Espacio): rayos que solo matan cuando están encendidos
 - ✅ **Checkpoints**: al morir vuelves a la última etapa que alcanzaste
 - 🪙 **Monedas** para recoger y 🏁 **meta** con premio
-- 🏆 **Tabla de puntos** (Etapa y Monedas)
+- 🏆 **Tabla de puntos** (Etapa, Monedas y Mundo desbloqueado)
 - 💾 **Guardado del progreso** entre partidas
 - 📢 Avisos en pantalla y botón para **volver al inicio**
 - 🛒 **Tienda de monedas**: se abre con el botón de la pantalla o en el puesto dorado de la zona de inicio.
@@ -30,9 +43,9 @@ Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No h
 - ⏱️ **Cronómetro y récords**:
   - El reloj arranca al cruzar la línea verde de **SALIDA** desde el inicio y se para en la **META**.
   - Morir no lo reinicia: vuelves al checkpoint y el reloj sigue corriendo.
-  - Cada jugador tiene su **récord personal**, que se guarda y aparece en la tabla de puntos.
-  - Un **tablero con los 10 mejores tiempos** de todos los jugadores, junto a la salida.
-  - Para volver a competir, pulsa **↺ Volver al inicio**.
+  - Cada jugador tiene su **récord personal en cada mundo**, que se guarda.
+  - En cada mundo hay un **tablero con los 10 mejores tiempos**, junto a la salida.
+  - Para volver a competir, pulsa **↺ Volver al inicio**: te lleva al principio del mundo en el que estás.
 - 💎 **Pases con Robux** (en la tienda, sección «Pases con Robux»):
   - ⭐ **VIP** (pase de juego): doble de monedas, etiqueta «⭐ VIP» sobre la cabeza y brillo dorado
   - 🛒 **Pack completo** (pase de juego): todos los artículos de la tienda
@@ -77,7 +90,6 @@ Al principio de `ObbyServidor.server.lua` está el bloque `CONFIG`:
 
 | Opción | Qué hace |
 |---|---|
-| `ETAPAS` | Número de etapas (con 18 cada obstáculo sale dos veces) |
 | `SEMILLA` | Cambia el número y obtendrás un mapa distinto |
 | `MONEDAS_POR_META` | Premio por terminar |
 | `SEGUNDOS_MONEDA` | Tiempo en que reaparece una moneda |
@@ -85,8 +97,11 @@ Al principio de `ObbyServidor.server.lua` está el bloque `CONFIG`:
 
 También puedes cambiar los colores de la lista `COLORES`, y los nombres y precios de la tienda en la lista `ARTICULOS`.
 
+Los mundos están en la lista `MUNDOS`. De cada uno puedes cambiar el nombre, el número de etapas (`Etapas`), el orden de los obstáculos (`Orden`), los colores, la gravedad y la dificultad inicial. Para añadir un cuarto mundo, copia uno de los bloques y cambia su `Origen` (por ejemplo `Vector3.new(1200, 20, 0)`).
+
 ## Ideas para seguir mejorándolo
-- Más obstáculos: suelos de hielo, paredes que empujan o un laberinto
+- Más mundos: lava volcánica, ciudad, caramelos…
+- Misiones diarias con premios
 
 ## Para desarrolladores
 `default.project.json` es un proyecto de [Rojo](https://rojo.space). Para volver a generar el archivo del juego después de cambiar los scripts:

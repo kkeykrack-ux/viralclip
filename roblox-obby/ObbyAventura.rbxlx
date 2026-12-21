@@ -27,9 +27,8 @@ local MarketplaceService = game:GetService("MarketplaceService")
 -- CONFIGURACIÓN (cambia estos valores a tu gusto)
 ----------------------------------------------------------------------
 local CONFIG = {
-	ETAPAS = 12,               -- cuántas etapas tiene el obby
 	SEMILLA = 2026,            -- cambia el número para generar otro mapa
-	MONEDAS_POR_META = 25,     -- premio por terminar el obby
+	MONEDAS_POR_META = 25,     -- premio por terminar un mundo (se multiplica por el número del mundo)
 	SEGUNDOS_MONEDA = 10,      -- tiempo en que reaparece una moneda
 	GUARDAR_PROGRESO = true,   -- guarda Etapa y Monedas entre partidas
 }
@@ -95,6 +94,7 @@ local reiniciar = remoto("Reiniciar")
 local comprar = remoto("Comprar")
 local equipar = remoto("Equipar")
 local abrirTienda = remoto("AbrirTienda")
+local irAMundo = remoto("IrAMundo")
 local sonido = remoto("Sonido") -- le dice a la pantalla del jugador qué sonido tocar
 
 -- El catálogo se publica en ReplicatedStorage para que la pantalla lo muestre
@@ -115,7 +115,6 @@ end
 local carpetaPases = remotos:FindFirstChild("Pases") or Instance.new("Folder")
 carpetaPases.Name = "Pases"
 carpetaPases:ClearAllChildren()
-carpetaPases:SetAttribute("Etapas", CONFIG.ETAPAS)
 carpetaPases.Parent = remotos
 for _, pase in ipairs(PASES) do
 	local c = Instance.new("Configuration")
@@ -150,6 +149,14 @@ local function crearParte(props)
 	return p
 end
 
+-- Estilo del mundo que se está construyendo (lo cambia la parte "CONSTRUIR LOS MUNDOS")
+local estilo = {
+	material = Enum.Material.SmoothPlastic,
+	escalaHueco = 1,       -- en gravedad baja los saltos llegan más lejos: huecos más grandes
+	fuerzaTrampolin = 95,  -- velocidad hacia arriba que da un trampolín
+	centroX = 0,           -- centro del mundo (los saltos no se alejan más de 12 studs a los lados)
+}
+
 -- Crea una plataforma cuya superficie superior queda en "arriba" (Vector3)
 local function plataforma(arriba, tamano, color, nombre)
 	return crearParte({
@@ -157,6 +164,7 @@ local function plataforma(arriba, tamano, color, nombre)
 		Size = tamano,
 		Position = arriba - Vector3.new(0, tamano.Y / 2, 0),
 		Color = color,
+		Material = estilo.material,
 	})
 end
 
@@ -176,9 +184,9 @@ local function jugadorDe(hit)
 	return Players:GetPlayerFromCharacter(modelo)
 end
 
-local function hacerMortal(parte)
+local function hacerMortal(parte, color)
 	parte.Material = Enum.Material.Neon
-	parte.Color = COLOR_LAVA
+	parte.Color = color or COLOR_LAVA
 	parte.Touched:Connect(function(hit)
 		local hum = humanoideDe(hit)
 		if hum then hum.Health = 0 end
@@ -273,9 +281,9 @@ local Secciones = {}
 function Secciones.Saltos(cursor, dif, color)
 	local pos = cursor
 	for i = 1, 6 do
-		local hueco = 4 + dif * 4 + rng:NextNumber(0, 1)
+		local hueco = (4 + dif * 4 + rng:NextNumber(0, 1)) * estilo.escalaHueco
 		local lado = 6 - dif * 2.5
-		local x = math.clamp(pos.X + rng:NextNumber(-4, 4), -12, 12)
+		local x = math.clamp(pos.X + rng:NextNumber(-4, 4), estilo.centroX - 12, estilo.centroX + 12)
 		local arriba = Vector3.new(x, pos.Y + rng:NextNumber(0, 1.2), pos.Z + hueco + lado / 2)
 		plataforma(arriba, Vector3.new(lado, 1, lado), color, "Salto")
 		if i == 3 then crearMoneda(arriba) end
@@ -341,7 +349,7 @@ end
 function Secciones.Desaparecen(cursor, dif, color)
 	local pos = cursor
 	for i = 1, 6 do
-		local hueco = 3 + dif * 2
+		local hueco = (3 + dif * 2) * estilo.escalaHueco
 		local arriba = Vector3.new(pos.X, pos.Y, pos.Z + hueco + 2.5)
 		local p = plataforma(arriba, Vector3.new(5, 1, 5), color, "Desaparece")
 		p.Material = Enum.Material.Glass
@@ -380,7 +388,7 @@ function Secciones.Trampolines(cursor, dif, color)
 		local t = plataforma(base + Vector3.new(0, 0.6, 0), Vector3.new(5, 0.6, 5),
 			Color3.fromRGB(255, 80, 200), "Trampolin")
 		t.Material = Enum.Material.Neon
-		t:SetAttribute("Fuerza", 95) -- velocidad hacia arriba (95 ≈ 23 studs de altura)
+		t:SetAttribute("Fuerza", estilo.fuerzaTrampolin) -- velocidad hacia arriba (≈ 23 studs de altura)
 		CollectionService:AddTag(t, "Trampolin")
 		local alta = Vector3.new(pos.X, base.Y + 14 + dif * 3, base.Z + 4 + 4 + 4)
 		plataforma(alta, Vector3.new(8, 1, 8), color, "PlataformaAlta")
@@ -523,13 +531,150 @@ function Secciones.Pendulos(cursor, dif, color, etapa)
 	return Vector3.new(cursor.X, cursor.Y, inicioZ + largoPuente)
 end
 
-local ORDEN = {
-	"Saltos", "Lava", "Trampolines", "Giratorio", "Cintas",
-	"Desaparecen", "Moviles", "Escalera", "Pendulos",
-}
+-- Carámbanos: picos de hielo que caen del techo (la sombra azul avisa dónde)
+function Secciones.Carambanos(cursor, dif, color)
+	local largo = 46
+	local inicioZ = cursor.Z + 3
+	plataforma(Vector3.new(cursor.X, cursor.Y, inicioZ + largo / 2), Vector3.new(7, 1, largo), color, "PuenteHelado")
+	for i = 1, 5 do
+		local z = inicioZ + 5 + (i - 1) * 9
+		local arriba = CFrame.new(cursor.X, cursor.Y + 16, z)
+		local abajo = CFrame.new(cursor.X, cursor.Y + 2.5, z)
+		local sombra = crearParte({
+			Name = "Sombra",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.1, 6, 6),
+			CFrame = CFrame.new(cursor.X, cursor.Y + 0.06, z) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = Color3.fromRGB(60, 120, 255),
+			Material = Enum.Material.Neon,
+			Transparency = 0.85,
+			CanCollide = false,
+			CanTouch = false,
+			CanQuery = false,
+		})
+		local pico = crearParte({ Name = "Carambano", Size = Vector3.new(3, 5, 3), CFrame = arriba, CanCollide = false })
+		hacerMortal(pico, Color3.fromRGB(170, 230, 255))
+		table.insert(peligrosMoviles, pico)
+		local caida = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local subida = TweenInfo.new(1.2, Enum.EasingStyle.Sine)
+		task.spawn(function()
+			task.wait(i * 0.7)
+			while pico.Parent do
+				sombra.Transparency = 0.3 -- ¡aviso!
+				task.wait(0.7 - dif * 0.25)
+				TweenService:Create(pico, caida, { CFrame = abajo }):Play()
+				task.wait(0.35 + 0.5)
+				sombra.Transparency = 0.85
+				TweenService:Create(pico, subida, { CFrame = arriba }):Play()
+				task.wait(1.2 + 1.2 - dif * 0.6 + math.random() * 0.8)
+			end
+		end)
+	end
+	crearMoneda(Vector3.new(cursor.X, cursor.Y, inicioZ + largo - 3))
+	return Vector3.new(cursor.X, cursor.Y, inicioZ + largo)
+end
+
+-- Láseres: rayos que se encienden y se apagan (solo matan encendidos)
+function Secciones.Laseres(cursor, dif, color)
+	local largo = 46
+	local ancho = 8
+	local inicioZ = cursor.Z + 3
+	plataforma(Vector3.new(cursor.X, cursor.Y, inicioZ + largo / 2), Vector3.new(ancho, 1, largo), color, "Pasarela")
+	for i = 1, 5 do
+		local z = inicioZ + 6 + (i - 1) * 8.5
+		local altura = (i % 2 == 0) and 3 or 1.2
+		for _, lado in ipairs({ -1, 1 }) do
+			crearParte({
+				Name = "Emisor",
+				Size = Vector3.new(1, 5, 1),
+				Position = Vector3.new(cursor.X + lado * (ancho / 2 + 0.5), cursor.Y + 2.5, z),
+				Color = Color3.fromRGB(40, 40, 50),
+			})
+		end
+		local laser = crearParte({
+			Name = "Laser",
+			Size = Vector3.new(ancho, 0.4, 0.4),
+			Position = Vector3.new(cursor.X, cursor.Y + altura, z),
+			CanCollide = false,
+		})
+		hacerMortal(laser, Color3.fromRGB(255, 40, 90))
+		table.insert(peligrosMoviles, laser)
+		local encendido = 1.5 - dif * 0.3
+		local apagado = 1.4 - dif * 0.4
+		task.spawn(function()
+			task.wait(i * 0.45)
+			while laser.Parent do
+				laser.Transparency = 0
+				laser.CanTouch = true
+				task.wait(encendido)
+				laser.Transparency = 0.9
+				laser.CanTouch = false
+				task.wait(apagado)
+			end
+		end)
+	end
+	crearMoneda(Vector3.new(cursor.X, cursor.Y, inicioZ + largo - 3))
+	return Vector3.new(cursor.X, cursor.Y, inicioZ + largo)
+end
 
 ----------------------------------------------------------------------
--- CONSTRUIR EL MAPA
+-- MUNDOS
+-- Al llegar a la meta de un mundo se desbloquea el siguiente.
+-- Las etapas se numeran seguidas: Pradera 1-12, Hielo 13-22, Espacio 23-32.
+----------------------------------------------------------------------
+local MUNDOS = {
+	{
+		Nombre = "Pradera", Icono = "🌳", Etapas = 12,
+		Descripcion = "El obby clásico: saltos, lava y trampas",
+		Origen = Vector3.new(0, 20, 0), Dificultad = 0,
+		Material = Enum.Material.SmoothPlastic, Gravedad = 196.2, Tono = 0,
+		Suelo = COLOR_LAVA, SueloTransparencia = 0,
+		Colores = COLORES,
+		Orden = { "Saltos", "Lava", "Trampolines", "Giratorio", "Cintas", "Desaparecen", "Moviles", "Escalera", "Pendulos" },
+	},
+	{
+		Nombre = "Hielo", Icono = "❄️", Etapas = 10,
+		Descripcion = "Niebla, agua helada y carámbanos que caen",
+		Origen = Vector3.new(400, 20, 0), Dificultad = 0.35,
+		Material = Enum.Material.Ice, Gravedad = 196.2, Tono = 5,
+		Suelo = Color3.fromRGB(90, 200, 255), SueloTransparencia = 0.2,
+		Colores = {
+			Color3.fromRGB(220, 240, 255), Color3.fromRGB(150, 210, 255), Color3.fromRGB(110, 170, 240),
+			Color3.fromRGB(200, 225, 250), Color3.fromRGB(170, 200, 255),
+		},
+		Orden = { "Saltos", "Carambanos", "Desaparecen", "Cintas", "Giratorio", "Carambanos", "Moviles", "Pendulos", "Escalera", "Carambanos" },
+	},
+	{
+		Nombre = "Espacio", Icono = "🚀", Etapas = 10,
+		Descripcion = "Gravedad baja, saltos enormes y láseres",
+		Origen = Vector3.new(800, 120, 0), Dificultad = 0.55,
+		Material = Enum.Material.Metal, Gravedad = 60, Tono = -3,
+		Suelo = Color3.fromRGB(120, 60, 255), SueloTransparencia = 0.6,
+		Colores = {
+			Color3.fromRGB(120, 80, 255), Color3.fromRGB(0, 220, 255), Color3.fromRGB(255, 70, 200),
+			Color3.fromRGB(90, 255, 170), Color3.fromRGB(255, 220, 60),
+		},
+		Orden = { "Saltos", "Laseres", "Trampolines", "Moviles", "Laseres", "Desaparecen", "Giratorio", "Laseres", "Pendulos", "Saltos" },
+	},
+}
+
+-- Lista de mundos para la pantalla del jugador (selector de mundos y ambiente)
+local carpetaMundos = remotos:FindFirstChild("Mundos") or Instance.new("Folder")
+carpetaMundos.Name = "Mundos"
+carpetaMundos:ClearAllChildren()
+carpetaMundos.Parent = remotos
+for i, mundo in ipairs(MUNDOS) do
+	local c = Instance.new("Configuration")
+	c.Name = tostring(i)
+	for _, campo in ipairs({ "Nombre", "Icono", "Etapas", "Descripcion", "Gravedad", "Tono" }) do
+		c:SetAttribute(campo, mundo[campo])
+	end
+	c:SetAttribute("Orden", i)
+	c.Parent = carpetaMundos
+end
+
+----------------------------------------------------------------------
+-- CONSTRUIR LOS MUNDOS
 ----------------------------------------------------------------------
 -- Desactiva otros puntos de aparición (por ejemplo, el de la plantilla Baseplate)
 -- para que todos empiecen en la salida del obby y no debajo de la lava.
@@ -539,134 +684,209 @@ for _, otro in ipairs(workspace:GetDescendants()) do
 	end
 end
 
-local inicio = Vector3.new(0, 20, 0)
-local spawn = Instance.new("SpawnLocation")
-spawn.Name = "Inicio"
-spawn.Anchored = true
-spawn.Size = Vector3.new(16, 1, 16)
-spawn.CFrame = CFrame.new(inicio) * CFrame.Angles(0, math.pi, 0) -- mirando hacia +Z
-spawn.Duration = 0
-spawn.Neutral = true
-spawn.Color = Color3.fromRGB(255, 255, 255)
-spawn.Material = Enum.Material.SmoothPlastic
-spawn.Parent = mapa
-etiqueta(spawn, "¡OBBY AVENTURA!", Color3.fromRGB(255, 220, 60))
+local alTerminar -- se define más abajo (cronómetro)
+local aparecerEnCheckpoint -- se define más abajo (jugadores)
+local guardar -- se define más abajo (guardado)
 
--- Puesto de la tienda en la zona de inicio
-local puesto = crearParte({
-	Name = "PuestoTienda",
-	Size = Vector3.new(4, 5, 2),
-	Position = inicio + Vector3.new(6, 3, -4),
-	Color = Color3.fromRGB(255, 190, 0),
-	Material = Enum.Material.Neon,
-})
-etiqueta(puesto, "🛒 TIENDA", Color3.fromRGB(255, 240, 150))
-local aviso = Instance.new("ProximityPrompt")
-aviso.ActionText = "Abrir tienda"
-aviso.ObjectText = "Tienda"
-aviso.MaxActivationDistance = 12
-aviso.RequiresLineOfSight = false
-aviso.Parent = puesto
-aviso.Triggered:Connect(function(jugador)
-	abrirTienda:FireClient(jugador)
-end)
+local checkpoints = {}       -- etapa -> plataforma del checkpoint
+local puntosAparicion = {}   -- etapa -> dónde reaparecer (la meta de un mundo te lleva al siguiente)
+local metaDeMundo = {}       -- etapa -> número de mundo, si esa etapa es una meta
+local inicioDeMundo = {}     -- mundo -> etapa con la que se empieza ese mundo
+local zonasInicio = {}       -- mundo -> plataforma de inicio
+local filasTableros = {}     -- mundo -> filas del tablero de récords
+local salidas = {}           -- mundo -> línea de salida
+local TOTAL_ETAPAS = 0
 
--- Suelo de lava para quien se caiga
-hacerMortal(crearParte({
-	Name = "LavaInferior",
-	Size = Vector3.new(2048, 2, 2048),
-	Position = Vector3.new(0, 6, 400),
-	CanCollide = true,
-}))
-
--- Línea de SALIDA: al cruzarla desde la etapa 0 arranca el cronómetro
-local lineaSalida = crearParte({
-	Name = "LineaSalida",
-	Size = Vector3.new(16, 6, 1),
-	Position = inicio + Vector3.new(0, 3.5, 7.5),
-	Color = Color3.fromRGB(60, 255, 120),
-	Material = Enum.Material.Neon,
-	Transparency = 0.8,
-	CanCollide = false,
-})
-etiqueta(lineaSalida, "SALIDA ⏱️", Color3.fromRGB(150, 255, 170))
-
--- Tablero de récords (los 10 mejores tiempos), a un lado de la salida
-local tablero = crearParte({
-	Name = "TableroRecords",
-	Size = Vector3.new(14, 11, 1),
-	CFrame = CFrame.new(inicio + Vector3.new(-10, 6, 0)) * CFrame.Angles(0, -math.pi / 2, 0),
-	Color = Color3.fromRGB(25, 25, 40),
-})
-local pantallaTablero = Instance.new("SurfaceGui")
-pantallaTablero.Face = Enum.NormalId.Front
-pantallaTablero.CanvasSize = Vector2.new(560, 440)
-pantallaTablero.Parent = tablero
-local listaTablero = Instance.new("UIListLayout")
-listaTablero.SortOrder = Enum.SortOrder.LayoutOrder
-listaTablero.Parent = pantallaTablero
-local filasTablero = {}
-for i = 0, 10 do
-	local fila = Instance.new("TextLabel")
-	fila.LayoutOrder = i
-	fila.Size = UDim2.new(1, 0, 0, 40)
-	fila.BackgroundTransparency = 1
-	fila.Font = Enum.Font.FredokaOne
-	fila.TextScaled = true
-	fila.TextColor3 = i == 0 and Color3.fromRGB(255, 215, 0) or Color3.new(1, 1, 1)
-	fila.Text = i == 0 and "🏆 MEJORES TIEMPOS" or ""
-	fila.Parent = pantallaTablero
-	filasTablero[i] = fila
+local function mundoDeEtapa(e)
+	local m = 1
+	for i = 2, #MUNDOS do
+		if e >= inicioDeMundo[i] then m = i end
+	end
+	return m
 end
 
-local alTerminar -- se define más abajo (cronómetro)
+local function crearPuesto(origen)
+	local puesto = crearParte({
+		Name = "PuestoTienda",
+		Size = Vector3.new(4, 5, 2),
+		Position = origen + Vector3.new(6, 3, -4),
+		Color = Color3.fromRGB(255, 190, 0),
+		Material = Enum.Material.Neon,
+	})
+	etiqueta(puesto, "🛒 TIENDA", Color3.fromRGB(255, 240, 150))
+	local aviso = Instance.new("ProximityPrompt")
+	aviso.ActionText = "Abrir tienda"
+	aviso.ObjectText = "Tienda"
+	aviso.MaxActivationDistance = 12
+	aviso.RequiresLineOfSight = false
+	aviso.Parent = puesto
+	aviso.Triggered:Connect(function(jugador)
+		abrirTienda:FireClient(jugador)
+	end)
+end
 
-local checkpoints = {} -- checkpoints[n] = parte
-local cursor = inicio + Vector3.new(0, 0.5, 8)
+local function crearTablero(origen, mundo)
+	local tablero = crearParte({
+		Name = "TableroRecords",
+		Size = Vector3.new(14, 11, 1),
+		CFrame = CFrame.new(origen + Vector3.new(-10, 6, 0)) * CFrame.Angles(0, -math.pi / 2, 0),
+		Color = Color3.fromRGB(25, 25, 40),
+	})
+	local pantalla = Instance.new("SurfaceGui")
+	pantalla.Face = Enum.NormalId.Front
+	pantalla.CanvasSize = Vector2.new(560, 440)
+	pantalla.Parent = tablero
+	local orden = Instance.new("UIListLayout")
+	orden.SortOrder = Enum.SortOrder.LayoutOrder
+	orden.Parent = pantalla
+	local filas = {}
+	for i = 0, 10 do
+		local fila = Instance.new("TextLabel")
+		fila.LayoutOrder = i
+		fila.Size = UDim2.new(1, 0, 0, 40)
+		fila.BackgroundTransparency = 1
+		fila.Font = Enum.Font.FredokaOne
+		fila.TextScaled = true
+		fila.TextColor3 = i == 0 and Color3.fromRGB(255, 215, 0) or Color3.new(1, 1, 1)
+		fila.Text = i == 0 and ("🏆 RÉCORDS " .. mundo.Icono .. " " .. mundo.Nombre:upper()) or ""
+		fila.Parent = pantalla
+		filas[i] = fila
+	end
+	return filas
+end
 
-local function crearCheckpoint(n, cursorAntes, esMeta)
+local function crearCheckpoint(n, cursorAntes, m, numeroEnMundo)
+	local mundo = MUNDOS[m]
+	local esMeta = numeroEnMundo == mundo.Etapas
 	local arriba = Vector3.new(cursorAntes.X, cursorAntes.Y, cursorAntes.Z + 3 + 6)
 	local p = plataforma(arriba, Vector3.new(12, 1, 12),
 		esMeta and Color3.fromRGB(255, 200, 0) or Color3.fromRGB(60, 220, 90),
-		esMeta and "Meta" or ("Checkpoint" .. n))
+		esMeta and ("Meta" .. m) or ("Checkpoint" .. n))
 	p.Material = Enum.Material.Neon
-	etiqueta(p, esMeta and "🏁 META" or ("Etapa " .. n), Color3.new(1, 1, 1))
+	etiqueta(p, esMeta and ("🏁 META " .. mundo.Icono) or ("Etapa " .. numeroEnMundo), Color3.new(1, 1, 1))
 	checkpoints[n] = p
+	if esMeta then metaDeMundo[n] = m end
 
 	p.Touched:Connect(function(hit)
 		local jugador = jugadorDe(hit)
 		local stats = jugador and jugador:FindFirstChild("leaderstats")
 		if not stats or n <= stats.Etapa.Value then return end
 		stats.Etapa.Value = n
-		if esMeta then
-			local premio = CONFIG.MONEDAS_POR_META * multiplicador(jugador)
-			stats.Monedas.Value += premio
-			sonido:FireClient(jugador, "Meta")
-			local tiempoTexto = alTerminar(jugador)
-			notificar:FireClient(jugador, "🏆 ¡Completaste el obby! +" .. premio .. " monedas"
-				.. (tiempoTexto and ("\n" .. tiempoTexto) or ""), true)
-			for _, otro in ipairs(Players:GetPlayers()) do
-				if otro ~= jugador then
-					notificar:FireClient(otro, "🎉 " .. jugador.DisplayName .. " completó el obby")
-				end
-			end
-		else
+		if not esMeta then
 			sonido:FireClient(jugador, "Checkpoint")
-			notificar:FireClient(jugador, "✅ Checkpoint " .. n .. " de " .. (CONFIG.ETAPAS - 1))
+			notificar:FireClient(jugador, "✅ Checkpoint " .. numeroEnMundo .. " de " .. (mundo.Etapas - 1)
+				.. " · " .. mundo.Icono .. " " .. mundo.Nombre)
+			return
+		end
+
+		local premio = CONFIG.MONEDAS_POR_META * m * multiplicador(jugador)
+		stats.Monedas.Value += premio
+		sonido:FireClient(jugador, "Meta")
+		local tiempoTexto = alTerminar(jugador, m)
+		local texto = "🏆 ¡Superaste " .. mundo.Icono .. " " .. mundo.Nombre .. "! +" .. premio .. " monedas"
+			.. (tiempoTexto and ("\n" .. tiempoTexto) or "")
+		local siguiente = MUNDOS[m + 1]
+		if siguiente then
+			if (jugador:GetAttribute("MundoMax") or 1) < m + 1 then
+				jugador:SetAttribute("MundoMax", m + 1)
+				stats.Mundo.Value = m + 1
+				task.delay(1.5, function() sonido:FireClient(jugador, "Mundo") end)
+			end
+			texto ..= "\n🌍 Siguiente: " .. siguiente.Icono .. " " .. siguiente.Nombre
+			-- Te lleva al siguiente mundo después de celebrar un poco
+			task.delay(3, function()
+				if stats.Etapa.Value == n and jugador.Character then
+					aparecerEnCheckpoint(jugador, jugador.Character)
+				end
+			end)
+		else
+			texto ..= "\n🌟 ¡Completaste TODOS los mundos!"
+		end
+		notificar:FireClient(jugador, texto, true)
+		task.spawn(guardar, jugador)
+		for _, otro in ipairs(Players:GetPlayers()) do
+			if otro ~= jugador then
+				notificar:FireClient(otro, "🎉 " .. jugador.DisplayName .. " superó " .. mundo.Icono .. " " .. mundo.Nombre)
+			end
 		end
 	end)
 	return Vector3.new(arriba.X, arriba.Y, arriba.Z + 6)
 end
 
-for etapa = 1, CONFIG.ETAPAS do
-	local dif = (etapa - 1) / math.max(1, CONFIG.ETAPAS - 1)
-	local color = COLORES[(etapa - 1) % #COLORES + 1]
-	local nombre = ORDEN[(etapa - 1) % #ORDEN + 1]
-	cursor = Secciones[nombre](cursor, dif, color, etapa)
-	cursor = crearCheckpoint(etapa, cursor, etapa == CONFIG.ETAPAS)
+for m, mundo in ipairs(MUNDOS) do
+	estilo.material = mundo.Material
+	estilo.escalaHueco = mundo.Gravedad < 150 and 1.6 or 1
+	estilo.fuerzaTrampolin = math.sqrt(2 * mundo.Gravedad * 23)
+	inicioDeMundo[m] = TOTAL_ETAPAS
+	estilo.centroX = mundo.Origen.X
+	local origen = mundo.Origen
+
+	-- Plataforma de inicio (en el primer mundo es donde aparece todo el mundo)
+	local zona
+	if m == 1 then
+		zona = Instance.new("SpawnLocation")
+		zona.Duration = 0
+		zona.Neutral = true
+	else
+		zona = Instance.new("Part")
+	end
+	zona.Name = "Inicio" .. mundo.Nombre
+	zona.Anchored = true
+	zona.Size = Vector3.new(16, 1, 16)
+	zona.CFrame = CFrame.new(origen) * CFrame.Angles(0, math.pi, 0) -- mirando hacia +Z
+	zona.Color = Color3.fromRGB(255, 255, 255)
+	zona.Material = Enum.Material.SmoothPlastic
+	zona.TopSurface = Enum.SurfaceType.Smooth
+	zona.Parent = mapa
+	etiqueta(zona, m == 1 and "¡OBBY AVENTURA!" or (mundo.Icono .. " MUNDO " .. m .. ": " .. mundo.Nombre:upper()),
+		Color3.fromRGB(255, 220, 60))
+	zonasInicio[m] = zona
+
+	crearPuesto(origen)
+	filasTableros[m] = crearTablero(origen, mundo)
+
+	-- Suelo mortal para quien se caiga (lava, agua helada o vacío espacial)
+	local suelo = crearParte({
+		Name = "SueloMortal",
+		Size = Vector3.new(400, 2, 2048),
+		Position = Vector3.new(origen.X, origen.Y - 14, origen.Z + 600),
+		CanCollide = true,
+		Transparency = mundo.SueloTransparencia,
+	})
+	hacerMortal(suelo, mundo.Suelo)
+
+	-- Línea de SALIDA: al cruzarla desde el inicio del mundo arranca el cronómetro
+	local linea = crearParte({
+		Name = "LineaSalida",
+		Size = Vector3.new(16, 6, 1),
+		Position = origen + Vector3.new(0, 3.5, 7.5),
+		Color = Color3.fromRGB(60, 255, 120),
+		Material = Enum.Material.Neon,
+		Transparency = 0.8,
+		CanCollide = false,
+	})
+	etiqueta(linea, "SALIDA ⏱️", Color3.fromRGB(150, 255, 170))
+	salidas[m] = linea
+
+	local cursor = origen + Vector3.new(0, 0.5, 8)
+	for e = 1, mundo.Etapas do
+		TOTAL_ETAPAS += 1
+		local avance = (e - 1) / math.max(1, mundo.Etapas - 1)
+		local dif = mundo.Dificultad + (1 - mundo.Dificultad) * avance
+		local color = mundo.Colores[(e - 1) % #mundo.Colores + 1]
+		local nombre = mundo.Orden[(e - 1) % #mundo.Orden + 1]
+		cursor = Secciones[nombre](cursor, dif, color, TOTAL_ETAPAS)
+		cursor = crearCheckpoint(TOTAL_ETAPAS, cursor, m, e)
+	end
+end
+estilo.material = Enum.Material.SmoothPlastic
+
+-- La meta de un mundo (menos el último) te hace reaparecer en el inicio del siguiente
+for etapa, m in pairs(metaDeMundo) do
+	if MUNDOS[m + 1] then puntosAparicion[etapa] = zonasInicio[m + 1] end
 end
 
--- Animaciones (barras y monedas)
+-- Animaciones (barras, péndulos y monedas)
 local tiempo = 0
 RunService.Heartbeat:Connect(function(dt)
 	tiempo += dt
@@ -684,7 +904,8 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 
--- Refuerzo: las barras giratorias y los péndulos matan aunque el evento Touched no se dispare
+-- Refuerzo: los peligros que se mueven matan aunque el evento Touched no se dispare
+-- (los láseres apagados tienen CanTouch = false y no cuentan)
 local filtro = OverlapParams.new()
 filtro.FilterType = Enum.RaycastFilterType.Exclude
 filtro.FilterDescendantsInstances = { mapa }
@@ -692,9 +913,11 @@ task.spawn(function()
 	while true do
 		task.wait(0.1)
 		for _, peligro in ipairs(peligrosMoviles) do
-			for _, tocada in ipairs(workspace:GetPartsInPart(peligro, filtro)) do
-				local hum = humanoideDe(tocada)
-				if hum then hum.Health = 0 end
+			if peligro.CanTouch then
+				for _, tocada in ipairs(workspace:GetPartsInPart(peligro, filtro)) do
+					local hum = humanoideDe(tocada)
+					if hum then hum.Health = 0 end
+				end
 			end
 		end
 	end
@@ -716,10 +939,9 @@ if CONFIG.GUARDAR_PROGRESO then
 end
 
 local cargados = {} -- solo guardamos si cargamos bien, para no borrar progreso
-local guardar -- se define más abajo
 
 ----------------------------------------------------------------------
--- CRONÓMETRO Y RÉCORDS
+-- CRONÓMETRO Y RÉCORDS (uno por mundo)
 -- Se usa workspace:GetServerTimeNow() para que el reloj del servidor
 -- y el de la pantalla del jugador marquen lo mismo.
 ----------------------------------------------------------------------
@@ -728,17 +950,20 @@ local function formatearTiempo(t)
 	return string.format("%d:%05.2f", minutos, t - minutos * 60)
 end
 
-local tablaGlobal = nil -- OrderedDataStore con los mejores tiempos (en milisegundos)
-if almacen then
-	local ok, res = pcall(function()
-		return DataStoreService:GetOrderedDataStore("ObbyRecords_v1")
-	end)
-	if ok then tablaGlobal = res end
+local tablasGlobales = {} -- mundo -> OrderedDataStore con los mejores tiempos (en milisegundos)
+local recordsSesion = {}  -- mundo -> { userId -> { Nombre, Tiempo } } (respaldo si no hay guardado)
+for m = 1, #MUNDOS do
+	recordsSesion[m] = {}
+	if almacen then
+		local ok, res = pcall(function()
+			-- el primer mundo conserva el nombre de antes para no perder récords
+			return DataStoreService:GetOrderedDataStore(m == 1 and "ObbyRecords_v1" or ("ObbyRecords_v1_M" .. m))
+		end)
+		if ok then tablasGlobales[m] = res end
+	end
 end
 
-local recordsSesion = {} -- respaldo si no hay guardado: userId -> { Nombre, Tiempo }
 local nombres = {}
-
 local function nombreDe(userId)
 	if nombres[userId] then return nombres[userId] end
 	local enJuego = Players:GetPlayerByUserId(userId)
@@ -750,10 +975,10 @@ local function nombreDe(userId)
 	return nombres[userId]
 end
 
-local function obtenerTop()
-	if tablaGlobal then
+local function obtenerTop(m)
+	if tablasGlobales[m] then
 		local ok, pagina = pcall(function()
-			return tablaGlobal:GetSortedAsync(true, 10):GetCurrentPage()
+			return tablasGlobales[m]:GetSortedAsync(true, 10):GetCurrentPage()
 		end)
 		if ok then
 			local lista = {}
@@ -764,72 +989,76 @@ local function obtenerTop()
 		end
 	end
 	local lista = {}
-	for _, r in pairs(recordsSesion) do table.insert(lista, r) end
+	for _, r in pairs(recordsSesion[m]) do table.insert(lista, r) end
 	table.sort(lista, function(a, b) return a.Tiempo < b.Tiempo end)
 	return lista
 end
 
 local MEDALLAS = { "🥇", "🥈", "🥉" }
-local function refrescarTablero()
-	local top = obtenerTop()
+local function refrescarTablero(m)
+	local top = obtenerTop(m)
+	local filas = filasTableros[m]
 	for i = 1, 10 do
 		local r = top[i]
-		filasTablero[i].Text = r and string.format("%s %d. %s   %s",
+		filas[i].Text = r and string.format("%s %d. %s   %s",
 			MEDALLAS[i] or "", i, r.Nombre, formatearTiempo(r.Tiempo)) or ""
 	end
 	if #top == 0 then
-		filasTablero[1].Text = "¡Sé el primero en llegar a la meta!"
+		filas[1].Text = "¡Sé el primero en llegar a la meta!"
 	end
 end
 
-local function registrarRecord(jugador, t)
-	recordsSesion[jugador.UserId] = { Nombre = jugador.DisplayName, Tiempo = t }
-	if tablaGlobal then
+local function registrarRecord(jugador, m, t)
+	recordsSesion[m][jugador.UserId] = { Nombre = jugador.DisplayName, Tiempo = t }
+	if tablasGlobales[m] then
 		local ms = math.floor(t * 1000)
 		local ok, err = pcall(function()
-			tablaGlobal:UpdateAsync(tostring(jugador.UserId), function(anterior)
+			tablasGlobales[m]:UpdateAsync(tostring(jugador.UserId), function(anterior)
 				if anterior and anterior <= ms then return nil end
 				return ms
 			end)
 		end)
 		if not ok then warn("No se pudo guardar el récord: " .. tostring(err)) end
 	end
-	refrescarTablero()
+	refrescarTablero(m)
 end
 
--- Devuelve el texto del tiempo para el aviso de la meta (o nil si no corría el reloj)
-alTerminar = function(jugador)
+-- Devuelve el texto del tiempo para el aviso de la meta (o nil si no corría el reloj en ese mundo)
+alTerminar = function(jugador, m)
 	local inicioCarrera = jugador:GetAttribute("InicioCarrera")
-	if not inicioCarrera then return nil end
+	if not inicioCarrera or jugador:GetAttribute("MundoCarrera") ~= m then return nil end
 	local t = workspace:GetServerTimeNow() - inicioCarrera
 	jugador:SetAttribute("InicioCarrera", nil)
 	jugador:SetAttribute("TiempoFinal", t)
 
-	local mejor = jugador:GetAttribute("MejorTiempo")
+	local clave = "MejorTiempo_" .. m
+	local mejor = jugador:GetAttribute(clave)
 	if mejor and t >= mejor then
 		return "⏱️ Tiempo: " .. formatearTiempo(t) .. " (récord: " .. formatearTiempo(mejor) .. ")"
 	end
-	jugador:SetAttribute("MejorTiempo", t)
-	local stats = jugador:FindFirstChild("leaderstats")
-	if stats then stats["Récord"].Value = formatearTiempo(t) end
-	task.spawn(registrarRecord, jugador, t)
-	task.spawn(guardar, jugador)
+	jugador:SetAttribute(clave, t)
+	task.spawn(registrarRecord, jugador, m, t)
 	sonido:FireClient(jugador, "Record")
 	return "🥇 ¡Nuevo récord! " .. formatearTiempo(t)
 end
 
-lineaSalida.Touched:Connect(function(hit)
-	local jugador = jugadorDe(hit)
-	local stats = jugador and jugador:FindFirstChild("leaderstats")
-	if not stats or stats.Etapa.Value ~= 0 or jugador:GetAttribute("InicioCarrera") then return end
-	jugador:SetAttribute("TiempoFinal", nil)
-	jugador:SetAttribute("InicioCarrera", workspace:GetServerTimeNow())
-	sonido:FireClient(jugador, "Salida")
-end)
+for m, linea in ipairs(salidas) do
+	linea.Touched:Connect(function(hit)
+		local jugador = jugadorDe(hit)
+		local stats = jugador and jugador:FindFirstChild("leaderstats")
+		if not stats or stats.Etapa.Value ~= inicioDeMundo[m] or jugador:GetAttribute("InicioCarrera") then return end
+		jugador:SetAttribute("TiempoFinal", nil)
+		jugador:SetAttribute("MundoCarrera", m)
+		jugador:SetAttribute("InicioCarrera", workspace:GetServerTimeNow())
+		sonido:FireClient(jugador, "Salida")
+	end)
+end
 
 task.spawn(function()
 	while true do
-		refrescarTablero()
+		for m = 1, #MUNDOS do
+			task.spawn(refrescarTablero, m)
+		end
 		task.wait(60)
 	end
 end)
@@ -845,11 +1074,16 @@ function guardar(jugador) -- (declarada arriba como local)
 			inventario[v.Name] = v.Value
 		end
 	end
+	local tiempos = {}
+	for m = 1, #MUNDOS do
+		tiempos[tostring(m)] = jugador:GetAttribute("MejorTiempo_" .. m)
+	end
 	local datos = {
 		Etapa = stats.Etapa.Value,
 		Monedas = stats.Monedas.Value,
 		Inventario = inventario,
-		MejorTiempo = jugador:GetAttribute("MejorTiempo"),
+		MundoMax = jugador:GetAttribute("MundoMax") or 1,
+		MejoresTiempos = tiempos,
 	}
 	local ok, err = pcall(function()
 		almacen:SetAsync("Jugador_" .. jugador.UserId, datos)
@@ -969,15 +1203,28 @@ local function activarPase(jugador, pase)
 	aplicarEfectos(jugador)
 end
 
-local function aparecerEnCheckpoint(jugador, personaje)
+function aparecerEnCheckpoint(jugador, personaje) -- (declarada arriba como local)
 	local stats = jugador:FindFirstChild("leaderstats")
 	if not stats then return end
-	local cp = checkpoints[stats.Etapa.Value]
+	local e = stats.Etapa.Value
+	local cp = puntosAparicion[e] or checkpoints[e]
 	if not cp then return end
 	personaje:WaitForChild("HumanoidRootPart")
 	task.wait() -- deja que Roblox lo coloque primero
 	local pos = cp.Position + Vector3.new(0, 4, 0)
 	personaje:PivotTo(CFrame.lookAt(pos, pos + Vector3.zAxis))
+end
+
+-- Atributos que la pantalla del jugador necesita saber (mundo, si está en la salida...)
+local function actualizarEstado(jugador)
+	local stats = jugador:FindFirstChild("leaderstats")
+	if not stats then return end
+	local e = stats.Etapa.Value
+	local m = mundoDeEtapa(e)
+	jugador:SetAttribute("MundoActual", m)
+	jugador:SetAttribute("EnInicio", e == inicioDeMundo[m])
+	local siguiente = e + 1
+	jugador:SetAttribute("PuedeSaltar", siguiente <= TOTAL_ETAPAS and not metaDeMundo[siguiente])
 end
 
 local function alEntrar(jugador)
@@ -989,11 +1236,13 @@ local function alEntrar(jugador)
 	local monedasValor = Instance.new("IntValue")
 	monedasValor.Name = "Monedas"
 	monedasValor.Parent = stats
-	local recordValor = Instance.new("StringValue")
-	recordValor.Name = "Récord"
-	recordValor.Value = "--"
-	recordValor.Parent = stats
+	local mundoValor = Instance.new("IntValue")
+	mundoValor.Name = "Mundo" -- el mundo más alto que ha desbloqueado
+	mundoValor.Value = 1
+	mundoValor.Parent = stats
 	stats.Parent = jugador
+	jugador:SetAttribute("MundoMax", 1)
+	etapa.Changed:Connect(function() actualizarEstado(jugador) end)
 	local inventario = Instance.new("Folder")
 	inventario.Name = "Inventario"
 	inventario.Parent = jugador
@@ -1011,13 +1260,21 @@ local function alEntrar(jugador)
 		if ok then
 			cargados[jugador] = true
 			if type(datos) == "table" then
-				etapa.Value = math.clamp(tonumber(datos.Etapa) or 0, 0, CONFIG.ETAPAS)
+				etapa.Value = math.clamp(tonumber(datos.Etapa) or 0, 0, TOTAL_ETAPAS)
 				monedasValor.Value = tonumber(datos.Monedas) or 0
-				local mejor = tonumber(datos.MejorTiempo)
-				if mejor and mejor > 0 then
-					jugador:SetAttribute("MejorTiempo", mejor)
-					recordValor.Value = formatearTiempo(mejor)
-					recordsSesion[jugador.UserId] = { Nombre = jugador.DisplayName, Tiempo = mejor }
+				local mundoMax = math.clamp(tonumber(datos.MundoMax) or 1, 1, #MUNDOS)
+				mundoMax = math.max(mundoMax, mundoDeEtapa(etapa.Value))
+				jugador:SetAttribute("MundoMax", mundoMax)
+				mundoValor.Value = mundoMax
+				-- Récords por mundo (las partidas viejas guardaban solo "MejorTiempo" del primer mundo)
+				local tiempos = type(datos.MejoresTiempos) == "table" and datos.MejoresTiempos
+					or { ["1"] = datos.MejorTiempo }
+				for m = 1, #MUNDOS do
+					local mejor = tonumber(tiempos[tostring(m)])
+					if mejor and mejor > 0 then
+						jugador:SetAttribute("MejorTiempo_" .. m, mejor)
+						recordsSesion[m][jugador.UserId] = { Nombre = jugador.DisplayName, Tiempo = mejor }
+					end
 				end
 				if type(datos.Inventario) == "table" then
 					for id, estaPuesto in pairs(datos.Inventario) do
@@ -1045,6 +1302,7 @@ local function alEntrar(jugador)
 		end
 	end
 
+	actualizarEstado(jugador)
 	if jugador.Character then
 		aparecerEnCheckpoint(jugador, jugador.Character)
 		aplicarEfectos(jugador)
@@ -1067,17 +1325,35 @@ game:BindToClose(function()
 	end
 end)
 
--- Botón "Volver al inicio"
-local ultimoReinicio = {}
-reiniciar.OnServerEvent:Connect(function(jugador)
+-- Llevar a un jugador al inicio de un mundo (botón "Volver al inicio" y selector de mundos)
+local ultimoViaje = {}
+local function llevarAMundo(jugador, m)
 	local ahora = os.clock()
-	if ultimoReinicio[jugador] and ahora - ultimoReinicio[jugador] < 3 then return end
-	ultimoReinicio[jugador] = ahora
+	if ultimoViaje[jugador] and ahora - ultimoViaje[jugador] < 2 then return end
+	ultimoViaje[jugador] = ahora
 	local stats = jugador:FindFirstChild("leaderstats")
-	if stats then stats.Etapa.Value = 0 end
+	if not stats then return end
+	stats.Etapa.Value = inicioDeMundo[m]
 	jugador:SetAttribute("InicioCarrera", nil)
 	jugador:SetAttribute("TiempoFinal", nil)
 	jugador:LoadCharacter()
+end
+
+-- "Volver al inicio": al principio del mundo en el que está
+reiniciar.OnServerEvent:Connect(function(jugador)
+	local stats = jugador:FindFirstChild("leaderstats")
+	if stats then llevarAMundo(jugador, mundoDeEtapa(stats.Etapa.Value)) end
+end)
+
+-- Selector de mundos: solo a mundos ya desbloqueados
+irAMundo.OnServerEvent:Connect(function(jugador, m)
+	if type(m) ~= "number" or m % 1 ~= 0 or m < 1 or m > (jugador:GetAttribute("MundoMax") or 1) then return end
+	llevarAMundo(jugador, m)
+	notificar:FireClient(jugador, MUNDOS[m].Icono .. " Mundo " .. m .. ": " .. MUNDOS[m].Nombre)
+end)
+
+Players.PlayerRemoving:Connect(function(jugador)
+	ultimoViaje[jugador] = nil
 end)
 
 -- Tienda: comprar y equipar (el servidor comprueba todo, nunca se fía del cliente)
@@ -1126,10 +1402,11 @@ MarketplaceService.ProcessReceipt = function(recibo)
 	local jugador = Players:GetPlayerByUserId(recibo.PlayerId)
 	local pase = PASE_POR_ROBLOX_ID[recibo.ProductId]
 	local stats = jugador and jugador:FindFirstChild("leaderstats")
-	if not stats or not pase or pase.Id ~= "SaltarEtapa" then
+	-- No se puede saltar directamente a la meta de un mundo (la pantalla ya lo impide)
+	if not stats or not pase or pase.Id ~= "SaltarEtapa" or not jugador:GetAttribute("PuedeSaltar") then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
-	stats.Etapa.Value = math.min(stats.Etapa.Value + 1, CONFIG.ETAPAS - 1)
+	stats.Etapa.Value += 1
 	-- Saltar una etapa no cuenta para los récords
 	jugador:SetAttribute("InicioCarrera", nil)
 	jugador:SetAttribute("TiempoFinal", nil)
@@ -1137,12 +1414,12 @@ MarketplaceService.ProcessReceipt = function(recibo)
 		task.spawn(aparecerEnCheckpoint, jugador, jugador.Character)
 	end
 	sonido:FireClient(jugador, "Compra")
-	notificar:FireClient(jugador, "⏭️ ¡Saltaste a la etapa " .. stats.Etapa.Value .. "!", true)
+	notificar:FireClient(jugador, "⏭️ ¡Saltaste al siguiente checkpoint!", true)
 	task.spawn(guardar, jugador)
 	return Enum.ProductPurchaseDecision.PurchaseGranted
 end
 
-print("✅ Obby Aventura construido con " .. CONFIG.ETAPAS .. " etapas")
+print("✅ Obby Aventura construido: " .. #MUNDOS .. " mundos y " .. TOTAL_ETAPAS .. " etapas")
 ]]></string>
       </Properties>
     </Item>
@@ -1435,7 +1712,6 @@ abrirTienda.OnClientEvent:Connect(function() mostrarTienda(true) end)
 -- CRONÓMETRO (abajo en el centro)
 ----------------------------------------------------------------------
 local RunService = game:GetService("RunService")
-local etapa = jugador:WaitForChild("leaderstats"):WaitForChild("Etapa")
 
 local function formatearTiempo(t)
 	local minutos = math.floor(t / 60)
@@ -1474,14 +1750,14 @@ RunService.RenderStepped:Connect(function()
 	elseif final then
 		reloj.Text = "🏁 " .. formatearTiempo(final)
 		reloj.TextColor3 = Color3.fromRGB(255, 215, 0)
-	elseif etapa.Value == 0 then
+	elseif jugador:GetAttribute("EnInicio") then
 		reloj.Text = "⏱️ ¡Cruza la SALIDA!"
 		reloj.TextColor3 = Color3.fromRGB(150, 255, 170)
 	else
 		reloj.Text = "Vuelve al inicio para competir"
 		reloj.TextColor3 = Color3.fromRGB(200, 200, 220)
 	end
-	local mejor = jugador:GetAttribute("MejorTiempo")
+	local mejor = jugador:GetAttribute("MejorTiempo_" .. (jugador:GetAttribute("MundoActual") or 1))
 	recordTexto.Text = mejor and ("🥇 Tu récord: " .. formatearTiempo(mejor)) or "🥇 Sin récord todavía"
 end)
 
@@ -1533,6 +1809,7 @@ local EFECTOS = {
 	Moneda = function() sonar(PING, 0.7, 8) end,
 	Checkpoint = function() arpegio({ 0, 4, 7, 12 }, 0.07) end,
 	Meta = function() sonar(VICTORIA, 0.9) end,
+	Mundo = function() arpegio({ 0, 7, 12, 7, 12, 19, 24 }, 0.09) end,
 	Record = function()
 		task.delay(1.2, function() arpegio({ 0, 4, 7, 12, 16, 19, 24 }, 0.06) end)
 	end,
@@ -1556,6 +1833,11 @@ end
 
 -- Música de fondo
 local musicaActiva = true
+local carpetaMundos = remotos:WaitForChild("Mundos")
+local function tonoMundo()
+	local c = carpetaMundos:FindFirstChild(tostring(jugador:GetAttribute("MundoActual") or 1))
+	return c and c:GetAttribute("Tono") or 0
+end
 
 -- Melodía alegre de 4 compases (acordes Do - Sol - La menor - Fa).
 -- Cada número es una nota en semitonos; false = silencio.
@@ -1584,10 +1866,11 @@ else
 			if musicaActiva then
 				local idx = i % #MELODIA
 				local nota = MELODIA[idx + 1]
-				if nota then sonar(PING, SONIDO.VOLUMEN_MUSICA, nota) end
+				local tono = tonoMundo()
+				if nota then sonar(PING, SONIDO.VOLUMEN_MUSICA, nota + tono) end
 				if idx % 4 == 0 then
 					local compas = math.floor(idx / 8) + 1
-					sonar(PING, SONIDO.VOLUMEN_MUSICA * 1.6, BAJO[compas])
+					sonar(PING, SONIDO.VOLUMEN_MUSICA * 1.6, BAJO[compas] + tono)
 				end
 			end
 			i += 1
@@ -1696,7 +1979,6 @@ end)
 ----------------------------------------------------------------------
 local MarketplaceService = game:GetService("MarketplaceService")
 local carpetaPases = remotos:WaitForChild("Pases")
-local ultimaEtapa = (carpetaPases:GetAttribute("Etapas") or 12) - 1
 
 texto({ -- título de la sección
 	Size = UDim2.new(1, -8, 0, 40),
@@ -1720,7 +2002,7 @@ local function refrescarPases()
 		elseif c:GetAttribute("Tipo") == "Pase" and jugador:GetAttribute("Pase_" .. c.Name) then
 			t.boton.Text = "✓ Es tuyo"
 			t.boton.BackgroundColor3 = Color3.fromRGB(40, 180, 80)
-		elseif c.Name == "SaltarEtapa" and etapa.Value >= ultimaEtapa then
+		elseif c.Name == "SaltarEtapa" and not jugador:GetAttribute("PuedeSaltar") then
 			t.boton.Text = "¡Ya casi llegas!"
 			t.boton.BackgroundColor3 = gris
 		else
@@ -1778,17 +2060,176 @@ for _, c in ipairs(carpetaPases:GetChildren()) do
 			if not jugador:GetAttribute("Pase_" .. c.Name) then
 				MarketplaceService:PromptGamePassPurchase(jugador, idRoblox)
 			end
-		elseif not (c.Name == "SaltarEtapa" and etapa.Value >= ultimaEtapa) then
+		elseif not (c.Name == "SaltarEtapa" and not jugador:GetAttribute("PuedeSaltar")) then
 			MarketplaceService:PromptProductPurchase(jugador, idRoblox)
 		end
 	end)
 end
 
 jugador.AttributeChanged:Connect(function(nombre)
-	if nombre:sub(1, 5) == "Pase_" then refrescarPases() end
+	if nombre:sub(1, 5) == "Pase_" or nombre == "PuedeSaltar" then refrescarPases() end
 end)
-etapa.Changed:Connect(refrescarPases)
 refrescarPases()
+
+----------------------------------------------------------------------
+-- MUNDOS: ambiente de cada mundo y selector para viajar entre ellos
+----------------------------------------------------------------------
+local Lighting = game:GetService("Lighting")
+local irAMundo = remotos:WaitForChild("IrAMundo")
+
+-- Luz y niebla de cada mundo. Solo cambia en la pantalla de este jugador.
+local AMBIENTE_NORMAL = {
+	ClockTime = Lighting.ClockTime,
+	Brightness = Lighting.Brightness,
+	OutdoorAmbient = Lighting.OutdoorAmbient,
+	FogEnd = Lighting.FogEnd,
+	FogColor = Lighting.FogColor,
+}
+local AMBIENTES = {
+	["2"] = { -- Hielo: tarde fría con niebla
+		ClockTime = 16, Brightness = 2.5, OutdoorAmbient = Color3.fromRGB(170, 195, 235),
+		FogEnd = 450, FogColor = Color3.fromRGB(205, 228, 255),
+	},
+	["3"] = { -- Espacio: de noche, con estrellas
+		ClockTime = 0, Brightness = 1, OutdoorAmbient = Color3.fromRGB(70, 55, 130),
+		FogEnd = 100000, FogColor = Color3.fromRGB(10, 5, 30),
+	},
+}
+
+local function aplicarAmbiente()
+	local m = tostring(jugador:GetAttribute("MundoActual") or 1)
+	local destino = AMBIENTES[m] or AMBIENTE_NORMAL
+	TweenService:Create(Lighting, TweenInfo.new(1.5), destino):Play()
+	-- La gravedad de tu propio personaje la calcula tu pantalla: en el espacio flotas
+	local config = carpetaMundos:FindFirstChild(m)
+	workspace.Gravity = config and config:GetAttribute("Gravedad") or 196.2
+end
+jugador:GetAttributeChangedSignal("MundoActual"):Connect(aplicarAmbiente)
+aplicarAmbiente()
+
+-- Botón y ventana del selector
+local botonMundos = texto({
+	Clase = "TextButton",
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 16, 1, -184),
+	Size = UDim2.fromOffset(190, 46),
+	BackgroundTransparency = 0,
+	BackgroundColor3 = Color3.fromRGB(0, 160, 120),
+	Text = "🌍 Mundos",
+	Parent = gui,
+})
+redondear(botonMundos, 12)
+
+local ventanaMundos = Instance.new("Frame")
+ventanaMundos.AnchorPoint = Vector2.new(0.5, 0.5)
+ventanaMundos.Position = UDim2.fromScale(0.5, 0.5)
+ventanaMundos.Size = UDim2.fromScale(0.9, 0.7)
+ventanaMundos.BackgroundColor3 = Color3.fromRGB(20, 40, 50)
+ventanaMundos.Visible = false
+ventanaMundos.ZIndex = 10
+ventanaMundos.Parent = gui
+redondear(ventanaMundos, 18)
+local limiteMundos = Instance.new("UISizeConstraint")
+limiteMundos.MaxSize = Vector2.new(520, 400)
+limiteMundos.Parent = ventanaMundos
+
+texto({
+	Position = UDim2.fromOffset(16, 12), Size = UDim2.new(1, -80, 0, 40),
+	TextXAlignment = Enum.TextXAlignment.Left, Text = "🌍 Mundos", Parent = ventanaMundos,
+})
+local cerrarMundos = texto({
+	Clase = "TextButton", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 12),
+	Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 0,
+	BackgroundColor3 = Color3.fromRGB(200, 60, 60), Text = "X", Parent = ventanaMundos,
+})
+redondear(cerrarMundos, 10)
+
+local listaMundos = Instance.new("ScrollingFrame")
+listaMundos.Position = UDim2.fromOffset(12, 66)
+listaMundos.Size = UDim2.new(1, -24, 1, -78)
+listaMundos.BackgroundTransparency = 1
+listaMundos.BorderSizePixel = 0
+listaMundos.ScrollBarThickness = 6
+listaMundos.CanvasSize = UDim2.new()
+listaMundos.AutomaticCanvasSize = Enum.AutomaticSize.Y
+listaMundos.Parent = ventanaMundos
+local ordenMundos = Instance.new("UIListLayout")
+ordenMundos.Padding = UDim.new(0, 8)
+ordenMundos.SortOrder = Enum.SortOrder.LayoutOrder
+ordenMundos.Parent = listaMundos
+
+local tarjetasMundo = {} -- número de mundo -> botón
+
+for _, c in ipairs(carpetaMundos:GetChildren()) do
+	local numero = tonumber(c.Name)
+	local tarjeta = Instance.new("Frame")
+	tarjeta.Size = UDim2.new(1, -8, 0, 78)
+	tarjeta.LayoutOrder = numero
+	tarjeta.BackgroundColor3 = Color3.fromRGB(35, 65, 80)
+	tarjeta.Parent = listaMundos
+	redondear(tarjeta, 12)
+	texto({ Position = UDim2.fromOffset(8, 9), Size = UDim2.fromOffset(60, 60), Text = c:GetAttribute("Icono") or "🌍", Parent = tarjeta })
+	texto({
+		Position = UDim2.fromOffset(76, 8), Size = UDim2.new(1, -220, 0, 30),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = numero .. ". " .. (c:GetAttribute("Nombre") or "") .. "  (" .. (c:GetAttribute("Etapas") or 0) .. " etapas)",
+		Parent = tarjeta,
+	})
+	texto({
+		Position = UDim2.fromOffset(76, 40), Size = UDim2.new(1, -220, 0, 28),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(190, 220, 230),
+		Font = Enum.Font.Gotham, Text = c:GetAttribute("Descripcion") or "", Parent = tarjeta,
+	})
+	local botonIr = texto({
+		Clase = "TextButton", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(126, 48), BackgroundTransparency = 0, Parent = tarjeta,
+	})
+	redondear(botonIr, 10)
+	botonIr.Activated:Connect(function()
+		sonar(CLIC, 0.4)
+		if numero <= (jugador:GetAttribute("MundoMax") or 1) then
+			irAMundo:FireServer(numero)
+			ventanaMundos.Visible = false
+		else
+			sonar(CLIC, 0.7, -8)
+		end
+	end)
+	tarjetasMundo[numero] = botonIr
+end
+
+local function refrescarMundos()
+	local maximo = jugador:GetAttribute("MundoMax") or 1
+	local actual = jugador:GetAttribute("MundoActual") or 1
+	for numero, b in pairs(tarjetasMundo) do
+		if numero > maximo then
+			b.Text = "🔒 Bloqueado"
+			b.BackgroundColor3 = Color3.fromRGB(110, 110, 120)
+		elseif numero == actual then
+			b.Text = "Estás aquí"
+			b.BackgroundColor3 = Color3.fromRGB(0, 140, 255)
+		else
+			b.Text = "Ir ➜"
+			b.BackgroundColor3 = Color3.fromRGB(40, 180, 80)
+		end
+	end
+end
+jugador.AttributeChanged:Connect(function(nombre)
+	if nombre == "MundoMax" or nombre == "MundoActual" then refrescarMundos() end
+end)
+refrescarMundos()
+
+botonMundos.Activated:Connect(function()
+	sonar(CLIC, 0.4)
+	ventanaMundos.Visible = not ventanaMundos.Visible
+	if ventanaMundos.Visible then
+		ventana.Visible = false -- cierra la tienda si estaba abierta
+		refrescarMundos()
+	end
+end)
+cerrarMundos.Activated:Connect(function()
+	sonar(CLIC, 0.4)
+	ventanaMundos.Visible = false
+end)
 ]]></string>
         </Properties>
       </Item>
