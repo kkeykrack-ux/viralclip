@@ -37,7 +37,7 @@ local VISIBLE = UDim2.new(0.5, 0, 0, 20)
 local aviso = Instance.new("TextLabel")
 aviso.AnchorPoint = Vector2.new(0.5, 0)
 aviso.Position = OCULTO
-aviso.Size = UDim2.fromOffset(440, 64)
+aviso.Size = UDim2.fromOffset(440, 76)
 aviso.BackgroundColor3 = Color3.fromRGB(25, 25, 40)
 aviso.BackgroundTransparency = 0.15
 aviso.TextColor3 = Color3.new(1, 1, 1)
@@ -268,3 +268,57 @@ end
 botonTienda.Activated:Connect(function() mostrarTienda(not ventana.Visible) end)
 cerrar.Activated:Connect(function() mostrarTienda(false) end)
 abrirTienda.OnClientEvent:Connect(function() mostrarTienda(true) end)
+
+----------------------------------------------------------------------
+-- CRONÓMETRO (abajo en el centro)
+----------------------------------------------------------------------
+local RunService = game:GetService("RunService")
+local etapa = jugador:WaitForChild("leaderstats"):WaitForChild("Etapa")
+
+local function formatearTiempo(t)
+	local minutos = math.floor(t / 60)
+	return string.format("%d:%05.2f", minutos, t - minutos * 60)
+end
+
+local panelReloj = Instance.new("Frame")
+panelReloj.AnchorPoint = Vector2.new(0.5, 1)
+panelReloj.Position = UDim2.new(0.5, 0, 1, -16)
+panelReloj.Size = UDim2.fromOffset(280, 70)
+panelReloj.BackgroundColor3 = Color3.fromRGB(25, 25, 40)
+panelReloj.BackgroundTransparency = 0.2
+panelReloj.Parent = gui
+redondear(panelReloj, 14)
+
+local reloj = texto({
+	Position = UDim2.fromOffset(10, 4),
+	Size = UDim2.new(1, -20, 0, 40),
+	Text = "",
+	Parent = panelReloj,
+})
+local recordTexto = texto({
+	Position = UDim2.fromOffset(10, 44),
+	Size = UDim2.new(1, -20, 0, 22),
+	TextColor3 = Color3.fromRGB(255, 215, 0),
+	Text = "",
+	Parent = panelReloj,
+})
+
+RunService.RenderStepped:Connect(function()
+	local inicioCarrera = jugador:GetAttribute("InicioCarrera")
+	local final = jugador:GetAttribute("TiempoFinal")
+	if inicioCarrera then
+		reloj.Text = "⏱️ " .. formatearTiempo(workspace:GetServerTimeNow() - inicioCarrera)
+		reloj.TextColor3 = Color3.new(1, 1, 1)
+	elseif final then
+		reloj.Text = "🏁 " .. formatearTiempo(final)
+		reloj.TextColor3 = Color3.fromRGB(255, 215, 0)
+	elseif etapa.Value == 0 then
+		reloj.Text = "⏱️ ¡Cruza la SALIDA!"
+		reloj.TextColor3 = Color3.fromRGB(150, 255, 170)
+	else
+		reloj.Text = "Vuelve al inicio para competir"
+		reloj.TextColor3 = Color3.fromRGB(200, 200, 220)
+	end
+	local mejor = jugador:GetAttribute("MejorTiempo")
+	recordTexto.Text = mejor and ("🥇 Tu récord: " .. formatearTiempo(mejor)) or "🥇 Sin récord todavía"
+end)

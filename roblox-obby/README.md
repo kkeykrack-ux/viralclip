@@ -23,6 +23,12 @@ Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No h
   | 🌈 Rastro arcoíris | 20 | Dejas un rastro de colores al correr |
   | ⚡ Zapatillas veloces | 50 | Corres un 50% más rápido |
   | 🦘 Súper salto | 80 | Saltas mucho más alto |
+- ⏱️ **Cronómetro y récords**:
+  - El reloj arranca al cruzar la línea verde de **SALIDA** desde el inicio y se para en la **META**.
+  - Morir no lo reinicia: vuelves al checkpoint y el reloj sigue corriendo.
+  - Cada jugador tiene su **récord personal**, que se guarda y aparece en la tabla de puntos.
+  - Un **tablero con los 10 mejores tiempos** de todos los jugadores, junto a la salida.
+  - Para volver a competir, pulsa **↺ Volver al inicio**.
 
 ## Cómo instalarlo en Roblox Studio (unos 5 minutos)
 
@@ -54,4 +60,3 @@ También puedes cambiar los colores de la lista `COLORES`, y los nombres y preci
 - **Pases de juego** (Game Passes), por ejemplo para saltar una etapa
 - Más obstáculos: plataformas que se mueven, trampolines o cintas transportadoras
 - Música de fondo y sonidos al recoger monedas
-- Un cronómetro con récord personal

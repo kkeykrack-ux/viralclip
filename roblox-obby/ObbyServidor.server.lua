@@ -361,6 +361,48 @@ hacerMortal(crearParte({
 	CanCollide = true,
 }))
 
+-- Línea de SALIDA: al cruzarla desde la etapa 0 arranca el cronómetro
+local lineaSalida = crearParte({
+	Name = "LineaSalida",
+	Size = Vector3.new(16, 6, 1),
+	Position = inicio + Vector3.new(0, 3.5, 7.5),
+	Color = Color3.fromRGB(60, 255, 120),
+	Material = Enum.Material.Neon,
+	Transparency = 0.8,
+	CanCollide = false,
+})
+etiqueta(lineaSalida, "SALIDA ⏱️", Color3.fromRGB(150, 255, 170))
+
+-- Tablero de récords (los 10 mejores tiempos), a un lado de la salida
+local tablero = crearParte({
+	Name = "TableroRecords",
+	Size = Vector3.new(14, 11, 1),
+	CFrame = CFrame.new(inicio + Vector3.new(-10, 6, 0)) * CFrame.Angles(0, -math.pi / 2, 0),
+	Color = Color3.fromRGB(25, 25, 40),
+})
+local pantallaTablero = Instance.new("SurfaceGui")
+pantallaTablero.Face = Enum.NormalId.Front
+pantallaTablero.CanvasSize = Vector2.new(560, 440)
+pantallaTablero.Parent = tablero
+local listaTablero = Instance.new("UIListLayout")
+listaTablero.SortOrder = Enum.SortOrder.LayoutOrder
+listaTablero.Parent = pantallaTablero
+local filasTablero = {}
+for i = 0, 10 do
+	local fila = Instance.new("TextLabel")
+	fila.LayoutOrder = i
+	fila.Size = UDim2.new(1, 0, 0, 40)
+	fila.BackgroundTransparency = 1
+	fila.Font = Enum.Font.FredokaOne
+	fila.TextScaled = true
+	fila.TextColor3 = i == 0 and Color3.fromRGB(255, 215, 0) or Color3.new(1, 1, 1)
+	fila.Text = i == 0 and "🏆 MEJORES TIEMPOS" or ""
+	fila.Parent = pantallaTablero
+	filasTablero[i] = fila
+end
+
+local alTerminar -- se define más abajo (cronómetro)
+
 local checkpoints = {} -- checkpoints[n] = parte
 local cursor = inicio + Vector3.new(0, 0.5, 8)
 
@@ -380,7 +422,9 @@ local function crearCheckpoint(n, cursorAntes, esMeta)
 		stats.Etapa.Value = n
 		if esMeta then
 			stats.Monedas.Value += CONFIG.MONEDAS_POR_META
-			notificar:FireClient(jugador, "🏆 ¡Completaste el obby! +" .. CONFIG.MONEDAS_POR_META .. " monedas", true)
+			local tiempoTexto = alTerminar(jugador)
+			notificar:FireClient(jugador, "🏆 ¡Completaste el obby! +" .. CONFIG.MONEDAS_POR_META .. " monedas"
+				.. (tiempoTexto and ("\n" .. tiempoTexto) or ""), true)
 			for _, otro in ipairs(Players:GetPlayers()) do
 				if otro ~= jugador then
 					notificar:FireClient(otro, "🎉 " .. jugador.DisplayName .. " completó el obby")
@@ -446,8 +490,123 @@ if CONFIG.GUARDAR_PROGRESO then
 end
 
 local cargados = {} -- solo guardamos si cargamos bien, para no borrar progreso
+local guardar -- se define más abajo
 
-local function guardar(jugador)
+----------------------------------------------------------------------
+-- CRONÓMETRO Y RÉCORDS
+-- Se usa workspace:GetServerTimeNow() para que el reloj del servidor
+-- y el de la pantalla del jugador marquen lo mismo.
+----------------------------------------------------------------------
+local function formatearTiempo(t)
+	local minutos = math.floor(t / 60)
+	return string.format("%d:%05.2f", minutos, t - minutos * 60)
+end
+
+local tablaGlobal = nil -- OrderedDataStore con los mejores tiempos (en milisegundos)
+if almacen then
+	local ok, res = pcall(function()
+		return DataStoreService:GetOrderedDataStore("ObbyRecords_v1")
+	end)
+	if ok then tablaGlobal = res end
+end
+
+local recordsSesion = {} -- respaldo si no hay guardado: userId -> { Nombre, Tiempo }
+local nombres = {}
+
+local function nombreDe(userId)
+	if nombres[userId] then return nombres[userId] end
+	local enJuego = Players:GetPlayerByUserId(userId)
+	if enJuego then return enJuego.DisplayName end
+	local ok, nombre = pcall(function()
+		return Players:GetNameFromUserIdAsync(userId)
+	end)
+	nombres[userId] = ok and nombre or ("Jugador " .. userId)
+	return nombres[userId]
+end
+
+local function obtenerTop()
+	if tablaGlobal then
+		local ok, pagina = pcall(function()
+			return tablaGlobal:GetSortedAsync(true, 10):GetCurrentPage()
+		end)
+		if ok then
+			local lista = {}
+			for _, e in ipairs(pagina) do
+				table.insert(lista, { Nombre = nombreDe(tonumber(e.key)), Tiempo = e.value / 1000 })
+			end
+			return lista
+		end
+	end
+	local lista = {}
+	for _, r in pairs(recordsSesion) do table.insert(lista, r) end
+	table.sort(lista, function(a, b) return a.Tiempo < b.Tiempo end)
+	return lista
+end
+
+local MEDALLAS = { "🥇", "🥈", "🥉" }
+local function refrescarTablero()
+	local top = obtenerTop()
+	for i = 1, 10 do
+		local r = top[i]
+		filasTablero[i].Text = r and string.format("%s %d. %s   %s",
+			MEDALLAS[i] or "", i, r.Nombre, formatearTiempo(r.Tiempo)) or ""
+	end
+	if #top == 0 then
+		filasTablero[1].Text = "¡Sé el primero en llegar a la meta!"
+	end
+end
+
+local function registrarRecord(jugador, t)
+	recordsSesion[jugador.UserId] = { Nombre = jugador.DisplayName, Tiempo = t }
+	if tablaGlobal then
+		local ms = math.floor(t * 1000)
+		local ok, err = pcall(function()
+			tablaGlobal:UpdateAsync(tostring(jugador.UserId), function(anterior)
+				if anterior and anterior <= ms then return nil end
+				return ms
+			end)
+		end)
+		if not ok then warn("No se pudo guardar el récord: " .. tostring(err)) end
+	end
+	refrescarTablero()
+end
+
+-- Devuelve el texto del tiempo para el aviso de la meta (o nil si no corría el reloj)
+alTerminar = function(jugador)
+	local inicioCarrera = jugador:GetAttribute("InicioCarrera")
+	if not inicioCarrera then return nil end
+	local t = workspace:GetServerTimeNow() - inicioCarrera
+	jugador:SetAttribute("InicioCarrera", nil)
+	jugador:SetAttribute("TiempoFinal", t)
+
+	local mejor = jugador:GetAttribute("MejorTiempo")
+	if mejor and t >= mejor then
+		return "⏱️ Tiempo: " .. formatearTiempo(t) .. " (récord: " .. formatearTiempo(mejor) .. ")"
+	end
+	jugador:SetAttribute("MejorTiempo", t)
+	local stats = jugador:FindFirstChild("leaderstats")
+	if stats then stats["Récord"].Value = formatearTiempo(t) end
+	task.spawn(registrarRecord, jugador, t)
+	task.spawn(guardar, jugador)
+	return "🥇 ¡Nuevo récord! " .. formatearTiempo(t)
+end
+
+lineaSalida.Touched:Connect(function(hit)
+	local jugador = jugadorDe(hit)
+	local stats = jugador and jugador:FindFirstChild("leaderstats")
+	if not stats or stats.Etapa.Value ~= 0 or jugador:GetAttribute("InicioCarrera") then return end
+	jugador:SetAttribute("TiempoFinal", nil)
+	jugador:SetAttribute("InicioCarrera", workspace:GetServerTimeNow())
+end)
+
+task.spawn(function()
+	while true do
+		refrescarTablero()
+		task.wait(60)
+	end
+end)
+
+function guardar(jugador) -- (declarada arriba como local)
 	if not almacen or not cargados[jugador] then return end
 	local stats = jugador:FindFirstChild("leaderstats")
 	if not stats then return end
@@ -458,7 +617,12 @@ local function guardar(jugador)
 			inventario[v.Name] = v.Value
 		end
 	end
-	local datos = { Etapa = stats.Etapa.Value, Monedas = stats.Monedas.Value, Inventario = inventario }
+	local datos = {
+		Etapa = stats.Etapa.Value,
+		Monedas = stats.Monedas.Value,
+		Inventario = inventario,
+		MejorTiempo = jugador:GetAttribute("MejorTiempo"),
+	}
 	local ok, err = pcall(function()
 		almacen:SetAsync("Jugador_" .. jugador.UserId, datos)
 	end)
@@ -550,6 +714,10 @@ local function alEntrar(jugador)
 	local monedasValor = Instance.new("IntValue")
 	monedasValor.Name = "Monedas"
 	monedasValor.Parent = stats
+	local recordValor = Instance.new("StringValue")
+	recordValor.Name = "Récord"
+	recordValor.Value = "--"
+	recordValor.Parent = stats
 	stats.Parent = jugador
 	local inventario = Instance.new("Folder")
 	inventario.Name = "Inventario"
@@ -570,6 +738,12 @@ local function alEntrar(jugador)
 			if type(datos) == "table" then
 				etapa.Value = math.clamp(tonumber(datos.Etapa) or 0, 0, CONFIG.ETAPAS)
 				monedasValor.Value = tonumber(datos.Monedas) or 0
+				local mejor = tonumber(datos.MejorTiempo)
+				if mejor and mejor > 0 then
+					jugador:SetAttribute("MejorTiempo", mejor)
+					recordValor.Value = formatearTiempo(mejor)
+					recordsSesion[jugador.UserId] = { Nombre = jugador.DisplayName, Tiempo = mejor }
+				end
 				if type(datos.Inventario) == "table" then
 					for id, estaPuesto in pairs(datos.Inventario) do
 						if ARTICULO_POR_ID[id] then
@@ -616,6 +790,8 @@ reiniciar.OnServerEvent:Connect(function(jugador)
 	ultimoReinicio[jugador] = ahora
 	local stats = jugador:FindFirstChild("leaderstats")
 	if stats then stats.Etapa.Value = 0 end
+	jugador:SetAttribute("InicioCarrera", nil)
+	jugador:SetAttribute("TiempoFinal", nil)
 	jugador:LoadCharacter()
 end)
 
