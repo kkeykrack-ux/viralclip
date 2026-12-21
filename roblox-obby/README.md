@@ -14,6 +14,15 @@ Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No h
 - 🏆 **Tabla de puntos** (Etapa y Monedas)
 - 💾 **Guardado del progreso** entre partidas
 - 📢 Avisos en pantalla y botón para **volver al inicio**
+- 🛒 **Tienda de monedas**: se abre con el botón de la pantalla o en el puesto dorado de la zona de inicio.
+  Lo que compras se guarda y puedes equiparlo o quitarlo cuando quieras:
+
+  | Artículo | Precio | Efecto |
+  |---|---|---|
+  | 💡 Aura brillante | 10 | Brillas con una luz de color |
+  | 🌈 Rastro arcoíris | 20 | Dejas un rastro de colores al correr |
+  | ⚡ Zapatillas veloces | 50 | Corres un 50% más rápido |
+  | 🦘 Súper salto | 80 | Saltas mucho más alto |
 
 ## Cómo instalarlo en Roblox Studio (unos 5 minutos)
 
@@ -39,10 +48,9 @@ Al principio de `ObbyServidor.server.lua` está el bloque `CONFIG`:
 | `SEGUNDOS_MONEDA` | Tiempo en que reaparece una moneda |
 | `GUARDAR_PROGRESO` | `true` o `false` |
 
-También puedes cambiar los colores de la lista `COLORES`.
+También puedes cambiar los colores de la lista `COLORES`, y los nombres y precios de la tienda en la lista `ARTICULOS`.
 
 ## Ideas para seguir mejorándolo
-- Una **tienda** para gastar monedas en velocidad, salto extra o un rastro de colores
 - **Pases de juego** (Game Passes), por ejemplo para saltar una etapa
 - Más obstáculos: plataformas que se mueven, trampolines o cintas transportadoras
 - Música de fondo y sonidos al recoger monedas

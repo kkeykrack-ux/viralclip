@@ -33,6 +33,19 @@ local COLORES = {
 }
 local COLOR_LAVA = Color3.fromRGB(255, 60, 30)
 
+-- ARTÍCULOS DE LA TIENDA (puedes cambiar nombres y precios)
+local ARTICULOS = {
+	{ Id = "Luz",        Nombre = "Aura brillante",   Icono = "💡", Precio = 10, Descripcion = "Brillas con una luz de color" },
+	{ Id = "Rastro",     Nombre = "Rastro arcoíris",  Icono = "🌈", Precio = 20, Descripcion = "Dejas un rastro de colores al correr" },
+	{ Id = "Velocidad",  Nombre = "Zapatillas veloces", Icono = "⚡", Precio = 50, Descripcion = "Corres un 50% más rápido" },
+	{ Id = "SuperSalto", Nombre = "Súper salto",      Icono = "🦘", Precio = 80, Descripcion = "Saltas mucho más alto" },
+}
+local ARTICULO_POR_ID = {}
+for i, a in ipairs(ARTICULOS) do
+	a.Orden = i
+	ARTICULO_POR_ID[a.Id] = a
+end
+
 local rng = Random.new(CONFIG.SEMILLA)
 
 ----------------------------------------------------------------------
@@ -50,6 +63,23 @@ local function remoto(nombre)
 end
 local notificar = remoto("Notificar")
 local reiniciar = remoto("Reiniciar")
+local comprar = remoto("Comprar")
+local equipar = remoto("Equipar")
+local abrirTienda = remoto("AbrirTienda")
+
+-- El catálogo se publica en ReplicatedStorage para que la pantalla lo muestre
+local catalogo = remotos:FindFirstChild("Catalogo") or Instance.new("Folder")
+catalogo.Name = "Catalogo"
+catalogo:ClearAllChildren()
+catalogo.Parent = remotos
+for _, a in ipairs(ARTICULOS) do
+	local c = Instance.new("Configuration")
+	c.Name = a.Id
+	for _, campo in ipairs({ "Nombre", "Icono", "Precio", "Descripcion", "Orden" }) do
+		c:SetAttribute(campo, a[campo])
+	end
+	c.Parent = catalogo
+end
 
 ----------------------------------------------------------------------
 -- UTILIDADES
@@ -304,6 +334,25 @@ spawn.Material = Enum.Material.SmoothPlastic
 spawn.Parent = mapa
 etiqueta(spawn, "¡OBBY AVENTURA!", Color3.fromRGB(255, 220, 60))
 
+-- Puesto de la tienda en la zona de inicio
+local puesto = crearParte({
+	Name = "PuestoTienda",
+	Size = Vector3.new(4, 5, 2),
+	Position = inicio + Vector3.new(6, 3, -4),
+	Color = Color3.fromRGB(255, 190, 0),
+	Material = Enum.Material.Neon,
+})
+etiqueta(puesto, "🛒 TIENDA", Color3.fromRGB(255, 240, 150))
+local aviso = Instance.new("ProximityPrompt")
+aviso.ActionText = "Abrir tienda"
+aviso.ObjectText = "Tienda"
+aviso.MaxActivationDistance = 12
+aviso.RequiresLineOfSight = false
+aviso.Parent = puesto
+aviso.Triggered:Connect(function(jugador)
+	abrirTienda:FireClient(jugador)
+end)
+
 -- Suelo de lava para quien se caiga
 hacerMortal(crearParte({
 	Name = "LavaInferior",
@@ -402,11 +451,83 @@ local function guardar(jugador)
 	if not almacen or not cargados[jugador] then return end
 	local stats = jugador:FindFirstChild("leaderstats")
 	if not stats then return end
-	local datos = { Etapa = stats.Etapa.Value, Monedas = stats.Monedas.Value }
+	local inventario = {}
+	local inv = jugador:FindFirstChild("Inventario")
+	if inv then
+		for _, v in ipairs(inv:GetChildren()) do
+			inventario[v.Name] = v.Value
+		end
+	end
+	local datos = { Etapa = stats.Etapa.Value, Monedas = stats.Monedas.Value, Inventario = inventario }
 	local ok, err = pcall(function()
 		almacen:SetAsync("Jugador_" .. jugador.UserId, datos)
 	end)
 	if not ok then warn("No se pudo guardar a " .. jugador.Name .. ": " .. tostring(err)) end
+end
+
+-- Inventario: un BoolValue por artículo comprado (Value = está equipado)
+local function equipado(jugador, id)
+	local inv = jugador:FindFirstChild("Inventario")
+	local v = inv and inv:FindFirstChild(id)
+	return v ~= nil and v.Value
+end
+
+local function aplicarEfectos(jugador)
+	local personaje = jugador.Character
+	local hum = personaje and personaje:FindFirstChildOfClass("Humanoid")
+	local raiz = personaje and personaje:FindFirstChild("HumanoidRootPart")
+	if not hum or not raiz then return end
+
+	hum.WalkSpeed = equipado(jugador, "Velocidad") and 24 or 16
+	hum.UseJumpPower = false
+	hum.JumpHeight = equipado(jugador, "SuperSalto") and 11 or 7.2
+
+	-- Rastro arcoíris
+	local rastro = raiz:FindFirstChild("TiendaRastro")
+	if equipado(jugador, "Rastro") and not rastro then
+		local a0 = Instance.new("Attachment")
+		a0.Name = "TiendaA0"
+		a0.Position = Vector3.new(0, 1, 0)
+		a0.Parent = raiz
+		local a1 = Instance.new("Attachment")
+		a1.Name = "TiendaA1"
+		a1.Position = Vector3.new(0, -1, 0)
+		a1.Parent = raiz
+		local t = Instance.new("Trail")
+		t.Name = "TiendaRastro"
+		t.Attachment0 = a0
+		t.Attachment1 = a1
+		t.Lifetime = 0.6
+		t.LightEmission = 0.6
+		t.Transparency = NumberSequence.new(0.1, 1)
+		t.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 60, 60)),
+			ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 200, 0)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(60, 220, 90)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(0, 170, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(170, 85, 255)),
+		})
+		t.Parent = raiz
+	elseif not equipado(jugador, "Rastro") and rastro then
+		rastro:Destroy()
+		for _, nombre in ipairs({ "TiendaA0", "TiendaA1" }) do
+			local a = raiz:FindFirstChild(nombre)
+			if a then a:Destroy() end
+		end
+	end
+
+	-- Aura brillante
+	local luz = raiz:FindFirstChild("TiendaLuz")
+	if equipado(jugador, "Luz") and not luz then
+		luz = Instance.new("PointLight")
+		luz.Name = "TiendaLuz"
+		luz.Color = Color3.fromRGB(120, 220, 255)
+		luz.Brightness = 3
+		luz.Range = 12
+		luz.Parent = raiz
+	elseif not equipado(jugador, "Luz") and luz then
+		luz:Destroy()
+	end
 end
 
 local function aparecerEnCheckpoint(jugador, personaje)
@@ -430,9 +551,14 @@ local function alEntrar(jugador)
 	monedasValor.Name = "Monedas"
 	monedasValor.Parent = stats
 	stats.Parent = jugador
+	local inventario = Instance.new("Folder")
+	inventario.Name = "Inventario"
+	inventario.Parent = jugador
 
 	jugador.CharacterAdded:Connect(function(personaje)
+		personaje:WaitForChild("Humanoid")
 		aparecerEnCheckpoint(jugador, personaje)
+		aplicarEfectos(jugador)
 	end)
 
 	if almacen then
@@ -444,6 +570,16 @@ local function alEntrar(jugador)
 			if type(datos) == "table" then
 				etapa.Value = math.clamp(tonumber(datos.Etapa) or 0, 0, CONFIG.ETAPAS)
 				monedasValor.Value = tonumber(datos.Monedas) or 0
+				if type(datos.Inventario) == "table" then
+					for id, estaPuesto in pairs(datos.Inventario) do
+						if ARTICULO_POR_ID[id] then
+							local v = Instance.new("BoolValue")
+							v.Name = id
+							v.Value = estaPuesto == true
+							v.Parent = inventario
+						end
+					end
+				end
 			end
 		else
 			warn("No se pudo cargar a " .. jugador.Name .. ": " .. tostring(datos))
@@ -452,6 +588,7 @@ local function alEntrar(jugador)
 
 	if jugador.Character then
 		aparecerEnCheckpoint(jugador, jugador.Character)
+		aplicarEfectos(jugador)
 	end
 end
 
@@ -480,6 +617,35 @@ reiniciar.OnServerEvent:Connect(function(jugador)
 	local stats = jugador:FindFirstChild("leaderstats")
 	if stats then stats.Etapa.Value = 0 end
 	jugador:LoadCharacter()
+end)
+
+-- Tienda: comprar y equipar (el servidor comprueba todo, nunca se fía del cliente)
+comprar.OnServerEvent:Connect(function(jugador, id)
+	local articulo = type(id) == "string" and ARTICULO_POR_ID[id]
+	local stats = jugador:FindFirstChild("leaderstats")
+	local inv = jugador:FindFirstChild("Inventario")
+	if not articulo or not stats or not inv or inv:FindFirstChild(id) then return end
+	local faltan = articulo.Precio - stats.Monedas.Value
+	if faltan > 0 then
+		notificar:FireClient(jugador, "🪙 Te faltan " .. faltan .. " monedas")
+		return
+	end
+	stats.Monedas.Value -= articulo.Precio
+	local v = Instance.new("BoolValue")
+	v.Name = id
+	v.Value = true
+	v.Parent = inv
+	aplicarEfectos(jugador)
+	notificar:FireClient(jugador, "🛍️ ¡Compraste " .. articulo.Nombre .. "!", true)
+	task.spawn(guardar, jugador)
+end)
+
+equipar.OnServerEvent:Connect(function(jugador, id)
+	local inv = jugador:FindFirstChild("Inventario")
+	local v = type(id) == "string" and inv and inv:FindFirstChild(id)
+	if not v then return end
+	v.Value = not v.Value
+	aplicarEfectos(jugador)
 end)
 
 print("✅ Obby Aventura construido con " .. CONFIG.ETAPAS .. " etapas")
