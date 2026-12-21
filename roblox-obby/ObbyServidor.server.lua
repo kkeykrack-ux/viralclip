@@ -488,6 +488,14 @@ local ORDEN = {
 ----------------------------------------------------------------------
 -- CONSTRUIR EL MAPA
 ----------------------------------------------------------------------
+-- Desactiva otros puntos de aparición (por ejemplo, el de la plantilla Baseplate)
+-- para que todos empiecen en la salida del obby y no debajo de la lava.
+for _, otro in ipairs(workspace:GetDescendants()) do
+	if otro:IsA("SpawnLocation") then
+		otro.Enabled = false
+	end
+end
+
 local inicio = Vector3.new(0, 20, 0)
 local spawn = Instance.new("SpawnLocation")
 spawn.Name = "Inicio"
