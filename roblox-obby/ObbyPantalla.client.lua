@@ -452,3 +452,79 @@ botonMusica.Activated:Connect(function()
 	if cancion then cancion.Playing = musicaActiva end
 	sonar(CLIC, 0.4)
 end)
+
+----------------------------------------------------------------------
+-- OBSTÁCULOS QUE SE RESUELVEN EN LA PANTALLA DEL JUGADOR
+-- (el personaje lo controla su propio jugador, por eso el impulso
+-- del trampolín se aplica aquí para que se sienta al instante)
+----------------------------------------------------------------------
+local CollectionService = game:GetService("CollectionService")
+
+local function alEtiquetar(etiqueta, funcion)
+	for _, parte in ipairs(CollectionService:GetTagged(etiqueta)) do
+		task.spawn(funcion, parte)
+	end
+	CollectionService:GetInstanceAddedSignal(etiqueta):Connect(funcion)
+end
+
+-- Trampolines
+alEtiquetar("Trampolin", function(trampolin)
+	local listo = true
+	trampolin.Touched:Connect(function(hit)
+		local personaje = jugador.Character
+		if not listo or not personaje or not hit:IsDescendantOf(personaje) then return end
+		local raiz = personaje:FindFirstChild("HumanoidRootPart")
+		if not raiz then return end
+		listo = false
+		local v = raiz.AssemblyLinearVelocity
+		raiz.AssemblyLinearVelocity = Vector3.new(v.X, trampolin:GetAttribute("Fuerza") or 90, v.Z)
+		sonar(PING, 0.6, -7) -- ¡boing!
+		task.delay(0.1, function() sonar(PING, 0.5, 0) end)
+		task.delay(0.4, function() listo = true end)
+	end)
+end)
+
+-- Cintas: franjas blancas que se deslizan en la dirección del empuje
+local franjasDe = {} -- cinta -> lista de franjas
+
+alEtiquetar("Cinta", function(cinta)
+	local empuje = cinta:GetAttribute("Empuje")
+	if franjasDe[cinta] or typeof(empuje) ~= "Vector3" or empuje.Magnitude == 0 then return end
+	local dir = empuje.Unit
+	local porX = math.abs(dir.X) > 0.5
+	local largo = porX and cinta.Size.X or cinta.Size.Z
+	local ancho = porX and cinta.Size.Z or cinta.Size.X
+	local lista = {}
+	for k = 0, 2 do
+		local f = Instance.new("Part")
+		f.Anchored = true
+		f.CanCollide = false
+		f.CanTouch = false
+		f.CanQuery = false
+		f.CastShadow = false
+		f.Material = Enum.Material.Neon
+		f.Color = Color3.new(1, 1, 1)
+		f.Transparency = 0.4
+		f.Size = Vector3.new(0.5, 0.1, ancho - 0.4)
+		f.Parent = workspace
+		table.insert(lista, { franja = f, desfase = k / 3 })
+	end
+	franjasDe[cinta] = { lista = lista, dir = dir, largo = largo, velocidad = empuje.Magnitude }
+	cinta.AncestryChanged:Connect(function()
+		if not cinta:IsDescendantOf(workspace) and franjasDe[cinta] then
+			for _, e in ipairs(franjasDe[cinta].lista) do e.franja:Destroy() end
+			franjasDe[cinta] = nil
+		end
+	end)
+end)
+
+RunService.RenderStepped:Connect(function()
+	local ahora = os.clock()
+	for cinta, datos in pairs(franjasDe) do
+		local arriba = cinta.Position + Vector3.new(0, cinta.Size.Y / 2 + 0.06, 0)
+		for _, e in ipairs(datos.lista) do
+			local avance = ((ahora * datos.velocidad / datos.largo + e.desfase) % 1 - 0.5) * (datos.largo - 0.6)
+			e.franja.CFrame = CFrame.fromMatrix(arriba + datos.dir * avance, datos.dir, Vector3.yAxis)
+		end
+	end
+end)

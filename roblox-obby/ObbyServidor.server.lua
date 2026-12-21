@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local DataStoreService = game:GetService("DataStoreService")
+local CollectionService = game:GetService("CollectionService")
 
 ----------------------------------------------------------------------
 -- CONFIGURACIÓN (cambia estos valores a tu gusto)
@@ -164,6 +165,8 @@ end
 ----------------------------------------------------------------------
 local giratorios = {} -- { parte, centro, velocidad }
 local monedas = {}    -- { parte, base }
+local pendulos = {}   -- { brazo, hacha, pivote, largo, velocidad, fase, amplitud }
+local peligrosMoviles = {} -- partes mortales que se mueven (se revisan cada 0,1 s)
 
 local function crearMoneda(arriba)
 	local base = arriba + Vector3.new(0, 2.5, 0)
@@ -282,6 +285,7 @@ function Secciones.Giratorio(cursor, dif, color, etapa)
 	})
 	hacerMortal(barra)
 	local sentido = (etapa % 2 == 0) and 1 or -1
+	table.insert(peligrosMoviles, barra)
 	table.insert(giratorios, {
 		parte = barra,
 		centro = centro + Vector3.new(0, 1.2, 0),
@@ -324,7 +328,162 @@ function Secciones.Escalera(cursor, dif, color)
 	return Vector3.new(cursor.X, arriba.Y, arriba.Z + 4)
 end
 
-local ORDEN = { "Saltos", "Lava", "Giratorio", "Desaparecen", "Escalera" }
+-- Trampolines: la pantalla del jugador da el impulso (ver ObbyPantalla)
+function Secciones.Trampolines(cursor, dif, color)
+	local pos = cursor
+	for i = 1, 2 do
+		local base = Vector3.new(pos.X, pos.Y, pos.Z + 3 + 4)
+		plataforma(base, Vector3.new(8, 1, 8), color, "BaseTrampolin")
+		local t = plataforma(base + Vector3.new(0, 0.6, 0), Vector3.new(5, 0.6, 5),
+			Color3.fromRGB(255, 80, 200), "Trampolin")
+		t.Material = Enum.Material.Neon
+		t:SetAttribute("Fuerza", 95) -- velocidad hacia arriba (95 ≈ 23 studs de altura)
+		CollectionService:AddTag(t, "Trampolin")
+		local alta = Vector3.new(pos.X, base.Y + 14 + dif * 3, base.Z + 4 + 4 + 4)
+		plataforma(alta, Vector3.new(8, 1, 8), color, "PlataformaAlta")
+		if i == 2 then crearMoneda(alta) end
+		pos = Vector3.new(alta.X, alta.Y, alta.Z + 4)
+	end
+	return pos
+end
+
+-- Cintas transportadoras: empujan hacia los lados o hacia atrás
+function Secciones.Cintas(cursor, dif, color)
+	local largo = 8
+	local inicioZ = cursor.Z + 3
+	for i = 1, 5 do
+		local centro = Vector3.new(cursor.X, cursor.Y, inicioZ + (i - 0.5) * largo)
+		local cinta = plataforma(centro, Vector3.new(8, 1, largo),
+			i % 2 == 0 and Color3.fromRGB(255, 200, 0) or Color3.fromRGB(60, 60, 70), "Cinta")
+		cinta.Material = Enum.Material.DiamondPlate
+		local empuje
+		if i == 3 then
+			empuje = Vector3.new(0, 0, -(8 + dif * 5)) -- hacia atrás
+		else
+			empuje = Vector3.new((i % 2 == 0 and 1 or -1) * (5 + dif * 7), 0, 0) -- hacia un lado
+		end
+		cinta.AssemblyLinearVelocity = empuje -- una parte anclada con velocidad mueve lo que tiene encima
+		cinta:SetAttribute("Empuje", empuje)
+		CollectionService:AddTag(cinta, "Cinta")
+		if i == 4 then crearMoneda(centro) end
+	end
+	return Vector3.new(cursor.X, cursor.Y, inicioZ + 5 * largo)
+end
+
+-- Plataforma con física que va y viene (lleva al jugador encima)
+local function plataformaMovil(arriba, eje, desde, hasta, velocidad, espera, color)
+	local ancla = crearParte({
+		Name = "AnclaMovil",
+		Size = Vector3.new(1, 1, 1),
+		Position = arriba - Vector3.new(0, 0.5, 0),
+		Transparency = 1,
+		CanCollide = false,
+		CanTouch = false,
+		CanQuery = false,
+	})
+	local p = crearParte({
+		Name = "PlataformaMovil",
+		Size = Vector3.new(7, 1, 7),
+		Position = arriba - Vector3.new(0, 0.5, 0),
+		Color = color,
+		Material = Enum.Material.Metal,
+		Anchored = false,
+	})
+	local marco = CFrame.fromMatrix(Vector3.zero, eje, Vector3.yAxis)
+	local a0 = Instance.new("Attachment")
+	a0.CFrame = marco
+	a0.Parent = ancla
+	local a1 = Instance.new("Attachment")
+	a1.CFrame = marco
+	a1.Parent = p
+	local guia = Instance.new("PrismaticConstraint")
+	guia.Attachment0 = a0
+	guia.Attachment1 = a1
+	guia.ActuatorType = Enum.ActuatorType.Servo
+	guia.ServoMaxForce = 1e7
+	guia.Speed = velocidad
+	guia.Parent = p
+	p:SetNetworkOwner(nil) -- la mueve el servidor, así todos la ven igual
+	local viaje = math.abs(hasta - desde) / velocidad
+	task.spawn(function()
+		task.wait(espera)
+		while p.Parent do
+			guia.TargetPosition = hasta
+			task.wait(viaje + 1)
+			guia.TargetPosition = desde
+			task.wait(viaje + 1)
+		end
+	end)
+end
+
+function Secciones.Moviles(cursor, dif, color)
+	-- 1) Ferri: cruza un gran hueco hacia delante
+	local distancia = 22
+	local salida = Vector3.new(cursor.X, cursor.Y, cursor.Z + 1 + 3.5)
+	plataformaMovil(salida, Vector3.zAxis, 0, distancia, 8 + dif * 4, 0, color)
+	local medio = Vector3.new(cursor.X, cursor.Y, salida.Z + distancia + 3.5 + 1 + 4)
+	plataforma(medio, Vector3.new(8, 1, 8), color, "Descanso")
+	crearMoneda(medio)
+	-- 2) Dos plataformas que van de lado a lado
+	local z = medio.Z + 4
+	for i = 1, 2 do
+		local centro = Vector3.new(cursor.X, cursor.Y, z + 3 + 3.5)
+		plataformaMovil(centro, Vector3.xAxis, -6, 6, 5 + dif * 5, i * 0.8, color)
+		z = centro.Z + 3.5
+	end
+	return Vector3.new(cursor.X, cursor.Y, z)
+end
+
+-- Péndulos: hachas de lava que se balancean sobre un puente estrecho
+function Secciones.Pendulos(cursor, dif, color, etapa)
+	local largoPuente = 44
+	local ancho = 5 - dif
+	local inicioZ = cursor.Z + 3
+	plataforma(Vector3.new(cursor.X, cursor.Y, inicioZ + largoPuente / 2),
+		Vector3.new(ancho, 1, largoPuente), color, "Puente")
+	local brazoLargo = 12
+	for i = 1, 3 do
+		local z = inicioZ + 10 + (i - 1) * 12
+		local pivote = CFrame.new(cursor.X, cursor.Y + 14, z)
+		crearParte({
+			Name = "Viga",
+			Size = Vector3.new(16, 1, 1),
+			CFrame = pivote,
+			Color = Color3.fromRGB(70, 70, 80),
+		})
+		local brazo = crearParte({
+			Name = "Brazo",
+			Size = Vector3.new(0.5, brazoLargo, 0.5),
+			Color = Color3.fromRGB(90, 90, 90),
+			CanCollide = false,
+			CanTouch = false,
+			CanQuery = false,
+		})
+		local hacha = crearParte({
+			Name = "Hacha",
+			Size = Vector3.new(3, 3, 3),
+			CanCollide = false,
+		})
+		hacerMortal(hacha)
+		table.insert(peligrosMoviles, hacha)
+		table.insert(pendulos, {
+			brazo = brazo,
+			hacha = hacha,
+			pivote = pivote,
+			largo = brazoLargo,
+			velocidad = 2 + dif * 1.5,
+			fase = i * 1.3 + etapa,
+			amplitud = 1,
+		})
+	end
+	crearMoneda(Vector3.new(cursor.X, cursor.Y, inicioZ + largoPuente - 3))
+	return Vector3.new(cursor.X, cursor.Y, inicioZ + largoPuente)
+end
+
+local ORDEN = {
+	"Saltos", "Lava", "Trampolines", "Giratorio", "Cintas",
+	"Desaparecen", "Moviles", "Escalera", "Pendulos",
+}
 
 ----------------------------------------------------------------------
 -- CONSTRUIR EL MAPA
@@ -462,21 +621,26 @@ RunService.Heartbeat:Connect(function(dt)
 	for _, g in ipairs(giratorios) do
 		g.parte.CFrame = CFrame.new(g.centro) * CFrame.Angles(0, tiempo * g.velocidad, 0)
 	end
+	for _, p in ipairs(pendulos) do
+		local giro = p.pivote * CFrame.Angles(0, 0, math.sin(tiempo * p.velocidad + p.fase) * p.amplitud)
+		p.brazo.CFrame = giro * CFrame.new(0, -p.largo / 2, 0)
+		p.hacha.CFrame = giro * CFrame.new(0, -p.largo, 0)
+	end
 	local flotar = Vector3.new(0, math.sin(tiempo * 3) * 0.3, 0)
 	for _, m in ipairs(monedas) do
 		m.parte.CFrame = CFrame.new(m.base + flotar) * CFrame.Angles(0, tiempo * 2, 0)
 	end
 end)
 
--- Refuerzo: las barras giratorias matan aunque el evento Touched no se dispare
+-- Refuerzo: las barras giratorias y los péndulos matan aunque el evento Touched no se dispare
 local filtro = OverlapParams.new()
 filtro.FilterType = Enum.RaycastFilterType.Exclude
 filtro.FilterDescendantsInstances = { mapa }
 task.spawn(function()
 	while true do
 		task.wait(0.1)
-		for _, g in ipairs(giratorios) do
-			for _, tocada in ipairs(workspace:GetPartsInPart(g.parte, filtro)) do
+		for _, peligro in ipairs(peligrosMoviles) do
+			for _, tocada in ipairs(workspace:GetPartsInPart(peligro, filtro)) do
 				local hum = humanoideDe(tocada)
 				if hum then hum.Health = 0 end
 			end

@@ -3,12 +3,16 @@
 Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No hace falta modelar nada.
 
 ## Qué incluye
-- **12 etapas** que se vuelven más difíciles poco a poco, con 5 tipos de obstáculo:
+- **12 etapas** que se vuelven más difíciles poco a poco, con 9 tipos de obstáculo:
   - 🟦 **Saltos**: plataformas cada vez más pequeñas y separadas
   - 🔥 **Lava**: un pasillo con franjas de lava que hay que saltar
+  - 🤸 **Trampolines**: te lanzan hacia plataformas altas
   - 🌀 **Barra giratoria**: un disco con una barra mortal que gira
+  - ➡️ **Cintas transportadoras**: te empujan hacia los lados o hacia atrás (las franjas blancas muestran hacia dónde)
   - 🧊 **Plataformas que desaparecen**: se borran poco después de pisarlas
+  - 🚡 **Plataformas móviles**: una te lleva por encima de un gran hueco y otras van de lado a lado
   - 🪜 **Escalera**: hay que trepar para subir
+  - 🪓 **Péndulos**: hachas de lava que se balancean sobre un puente estrecho
 - ✅ **Checkpoints**: al morir vuelves a la última etapa que alcanzaste
 - 🪙 **Monedas** para recoger y 🏁 **meta** con premio
 - 🏆 **Tabla de puntos** (Etapa y Monedas)
@@ -55,7 +59,7 @@ Al principio de `ObbyServidor.server.lua` está el bloque `CONFIG`:
 
 | Opción | Qué hace |
 |---|---|
-| `ETAPAS` | Número de etapas (prueba con 20) |
+| `ETAPAS` | Número de etapas (con 18 cada obstáculo sale dos veces) |
 | `SEMILLA` | Cambia el número y obtendrás un mapa distinto |
 | `MONEDAS_POR_META` | Premio por terminar |
 | `SEGUNDOS_MONEDA` | Tiempo en que reaparece una moneda |
@@ -65,4 +69,4 @@ También puedes cambiar los colores de la lista `COLORES`, y los nombres y preci
 
 ## Ideas para seguir mejorándolo
 - **Pases de juego** (Game Passes), por ejemplo para saltar una etapa
-- Más obstáculos: plataformas que se mueven, trampolines o cintas transportadoras
+- Más obstáculos: suelos de hielo, paredes que empujan o un laberinto
