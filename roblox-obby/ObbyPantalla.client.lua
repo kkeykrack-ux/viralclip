@@ -528,3 +528,102 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 end)
+
+----------------------------------------------------------------------
+-- PASES CON ROBUX (dentro de la ventana de la tienda)
+----------------------------------------------------------------------
+local MarketplaceService = game:GetService("MarketplaceService")
+local carpetaPases = remotos:WaitForChild("Pases")
+local ultimaEtapa = (carpetaPases:GetAttribute("Etapas") or 12) - 1
+
+texto({ -- título de la sección
+	Size = UDim2.new(1, -8, 0, 40),
+	LayoutOrder = 1000,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = Color3.fromRGB(255, 215, 0),
+	Text = "⭐ Pases con Robux",
+	Parent = lista,
+})
+
+local tarjetasPase = {} -- { config, boton, precio }
+
+local function refrescarPases()
+	for _, t in ipairs(tarjetasPase) do
+		local c = t.config
+		local idRoblox = c:GetAttribute("RobloxId") or 0
+		local gris = Color3.fromRGB(110, 110, 120)
+		if idRoblox == 0 then
+			t.boton.Text = "No disponible"
+			t.boton.BackgroundColor3 = gris
+		elseif c:GetAttribute("Tipo") == "Pase" and jugador:GetAttribute("Pase_" .. c.Name) then
+			t.boton.Text = "✓ Es tuyo"
+			t.boton.BackgroundColor3 = Color3.fromRGB(40, 180, 80)
+		elseif c.Name == "SaltarEtapa" and etapa.Value >= ultimaEtapa then
+			t.boton.Text = "¡Ya casi llegas!"
+			t.boton.BackgroundColor3 = gris
+		else
+			t.boton.Text = t.precio and ("R$ " .. t.precio) or "Comprar"
+			t.boton.BackgroundColor3 = Color3.fromRGB(0, 170, 90)
+		end
+	end
+end
+
+for _, c in ipairs(carpetaPases:GetChildren()) do
+	local tarjeta = Instance.new("Frame")
+	tarjeta.Size = UDim2.new(1, -8, 0, 78)
+	tarjeta.LayoutOrder = 1000 + (c:GetAttribute("Orden") or 0)
+	tarjeta.BackgroundColor3 = Color3.fromRGB(70, 55, 20)
+	tarjeta.Parent = lista
+	redondear(tarjeta, 12)
+	texto({ Position = UDim2.fromOffset(8, 9), Size = UDim2.fromOffset(60, 60), Text = c:GetAttribute("Icono") or "⭐", Parent = tarjeta })
+	texto({
+		Position = UDim2.fromOffset(76, 8), Size = UDim2.new(1, -220, 0, 30),
+		TextXAlignment = Enum.TextXAlignment.Left, Text = c:GetAttribute("Nombre") or c.Name, Parent = tarjeta,
+	})
+	texto({
+		Position = UDim2.fromOffset(76, 40), Size = UDim2.new(1, -220, 0, 28),
+		TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(230, 220, 190),
+		Font = Enum.Font.Gotham, Text = c:GetAttribute("Descripcion") or "", Parent = tarjeta,
+	})
+	local botonPase = texto({
+		Clase = "TextButton", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(126, 48), BackgroundTransparency = 0, Parent = tarjeta,
+	})
+	redondear(botonPase, 10)
+	local datos = { config = c, boton = botonPase, precio = nil }
+	table.insert(tarjetasPase, datos)
+
+	local idRoblox = c:GetAttribute("RobloxId") or 0
+	local esPase = c:GetAttribute("Tipo") == "Pase"
+	if idRoblox ~= 0 then
+		-- Pide a Roblox el precio en Robux para mostrarlo en el botón
+		task.spawn(function()
+			local ok, info = pcall(function()
+				return MarketplaceService:GetProductInfo(idRoblox,
+					esPase and Enum.InfoType.GamePass or Enum.InfoType.Product)
+			end)
+			if ok and info and info.PriceInRobux then
+				datos.precio = info.PriceInRobux
+				refrescarPases()
+			end
+		end)
+	end
+
+	botonPase.Activated:Connect(function()
+		sonar(CLIC, 0.4)
+		if idRoblox == 0 then return end
+		if esPase then
+			if not jugador:GetAttribute("Pase_" .. c.Name) then
+				MarketplaceService:PromptGamePassPurchase(jugador, idRoblox)
+			end
+		elseif not (c.Name == "SaltarEtapa" and etapa.Value >= ultimaEtapa) then
+			MarketplaceService:PromptProductPurchase(jugador, idRoblox)
+		end
+	end)
+end
+
+jugador.AttributeChanged:Connect(function(nombre)
+	if nombre:sub(1, 5) == "Pase_" then refrescarPases() end
+end)
+etapa.Changed:Connect(refrescarPases)
+refrescarPases()

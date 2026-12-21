@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local DataStoreService = game:GetService("DataStoreService")
 local CollectionService = game:GetService("CollectionService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 ----------------------------------------------------------------------
 -- CONFIGURACIÓN (cambia estos valores a tu gusto)
@@ -45,6 +46,24 @@ local ARTICULO_POR_ID = {}
 for i, a in ipairs(ARTICULOS) do
 	a.Orden = i
 	ARTICULO_POR_ID[a.Id] = a
+end
+
+-- PASES DE JUEGO Y PRODUCTOS CON ROBUX
+-- Créalos en create.roblox.com (tu experiencia > Monetización) y pega aquí
+-- el número de ID que te da Roblox. Con 0 aparecen como "No disponible".
+local PASES = {
+	{ Id = "VIP",         Tipo = "Pase",     RobloxId = 0, Nombre = "VIP",           Icono = "⭐", Descripcion = "Doble de monedas, etiqueta VIP y brillo dorado" },
+	{ Id = "PackTienda",  Tipo = "Pase",     RobloxId = 0, Nombre = "Pack completo", Icono = "🛒", Descripcion = "Todos los artículos de la tienda para siempre" },
+	{ Id = "SaltarEtapa", Tipo = "Producto", RobloxId = 0, Nombre = "Saltar etapa",  Icono = "⏭️", Descripcion = "Te lleva al siguiente checkpoint (no cuenta para récords)" },
+}
+local PASE_POR_ROBLOX_ID = {}
+for i, pase in ipairs(PASES) do
+	pase.Orden = i
+	if pase.RobloxId ~= 0 then PASE_POR_ROBLOX_ID[pase.RobloxId] = pase end
+end
+
+local function multiplicador(jugador)
+	return jugador:GetAttribute("Pase_VIP") and 2 or 1
 end
 
 local rng = Random.new(CONFIG.SEMILLA)
@@ -81,6 +100,21 @@ for _, a in ipairs(ARTICULOS) do
 		c:SetAttribute(campo, a[campo])
 	end
 	c.Parent = catalogo
+end
+
+-- Lista de pases para la tienda de la pantalla
+local carpetaPases = remotos:FindFirstChild("Pases") or Instance.new("Folder")
+carpetaPases.Name = "Pases"
+carpetaPases:ClearAllChildren()
+carpetaPases:SetAttribute("Etapas", CONFIG.ETAPAS)
+carpetaPases.Parent = remotos
+for _, pase in ipairs(PASES) do
+	local c = Instance.new("Configuration")
+	c.Name = pase.Id
+	for _, campo in ipairs({ "Tipo", "RobloxId", "Nombre", "Icono", "Descripcion", "Orden" }) do
+		c:SetAttribute(campo, pase[campo])
+	end
+	c.Parent = carpetaPases
 end
 
 ----------------------------------------------------------------------
@@ -186,7 +220,7 @@ local function crearMoneda(arriba)
 		local stats = jugador and jugador:FindFirstChild("leaderstats")
 		if not stats then return end
 		activa = false
-		stats.Monedas.Value += 1
+		stats.Monedas.Value += multiplicador(jugador)
 		sonido:FireClient(jugador, "Moneda")
 		m.Transparency = 1
 		task.wait(CONFIG.SEGUNDOS_MONEDA)
@@ -596,10 +630,11 @@ local function crearCheckpoint(n, cursorAntes, esMeta)
 		if not stats or n <= stats.Etapa.Value then return end
 		stats.Etapa.Value = n
 		if esMeta then
-			stats.Monedas.Value += CONFIG.MONEDAS_POR_META
+			local premio = CONFIG.MONEDAS_POR_META * multiplicador(jugador)
+			stats.Monedas.Value += premio
 			sonido:FireClient(jugador, "Meta")
 			local tiempoTexto = alTerminar(jugador)
-			notificar:FireClient(jugador, "🏆 ¡Completaste el obby! +" .. CONFIG.MONEDAS_POR_META .. " monedas"
+			notificar:FireClient(jugador, "🏆 ¡Completaste el obby! +" .. premio .. " monedas"
 				.. (tiempoTexto and ("\n" .. tiempoTexto) or ""), true)
 			for _, otro in ipairs(Players:GetPlayers()) do
 				if otro ~= jugador then
@@ -864,6 +899,34 @@ local function aplicarEfectos(jugador)
 		end
 	end
 
+	-- VIP: etiqueta sobre la cabeza y brillo dorado
+	if jugador:GetAttribute("Pase_VIP") then
+		local cabeza = personaje:FindFirstChild("Head")
+		if cabeza and not cabeza:FindFirstChild("EtiquetaVIP") then
+			local bb = Instance.new("BillboardGui")
+			bb.Name = "EtiquetaVIP"
+			bb.Size = UDim2.fromOffset(100, 30)
+			bb.StudsOffset = Vector3.new(0, 2.6, 0)
+			bb.MaxDistance = 80
+			bb.Parent = cabeza
+			local t = Instance.new("TextLabel")
+			t.Size = UDim2.fromScale(1, 1)
+			t.BackgroundTransparency = 1
+			t.Text = "⭐ VIP"
+			t.TextScaled = true
+			t.Font = Enum.Font.FredokaOne
+			t.TextColor3 = Color3.fromRGB(255, 215, 0)
+			t.TextStrokeTransparency = 0.3
+			t.Parent = bb
+		end
+		if not raiz:FindFirstChild("BrilloVIP") then
+			local brillo = Instance.new("Sparkles")
+			brillo.Name = "BrilloVIP"
+			brillo.SparkleColor = Color3.fromRGB(255, 215, 0)
+			brillo.Parent = raiz
+		end
+	end
+
 	-- Aura brillante
 	local luz = raiz:FindFirstChild("TiendaLuz")
 	if equipado(jugador, "Luz") and not luz then
@@ -876,6 +939,25 @@ local function aplicarEfectos(jugador)
 	elseif not equipado(jugador, "Luz") and luz then
 		luz:Destroy()
 	end
+end
+
+-- Activa un pase que el jugador tiene (al entrar o al comprarlo)
+local function activarPase(jugador, pase)
+	jugador:SetAttribute("Pase_" .. pase.Id, true)
+	if pase.Id == "PackTienda" then
+		local inv = jugador:FindFirstChild("Inventario")
+		if inv then
+			for _, art in ipairs(ARTICULOS) do
+				if not inv:FindFirstChild(art.Id) then
+					local v = Instance.new("BoolValue")
+					v.Name = art.Id
+					v.Value = false -- comprado pero sin equipar
+					v.Parent = inv
+				end
+			end
+		end
+	end
+	aplicarEfectos(jugador)
 end
 
 local function aparecerEnCheckpoint(jugador, personaje)
@@ -944,6 +1026,16 @@ local function alEntrar(jugador)
 		end
 	end
 
+	-- Pases de juego que ya tiene
+	for _, pase in ipairs(PASES) do
+		if pase.Tipo == "Pase" and pase.RobloxId ~= 0 then
+			local ok, tiene = pcall(function()
+				return MarketplaceService:UserOwnsGamePassAsync(jugador.UserId, pase.RobloxId)
+			end)
+			if ok and tiene then activarPase(jugador, pase) end
+		end
+	end
+
 	if jugador.Character then
 		aparecerEnCheckpoint(jugador, jugador.Character)
 		aplicarEfectos(jugador)
@@ -1009,5 +1101,36 @@ equipar.OnServerEvent:Connect(function(jugador, id)
 	v.Value = not v.Value
 	aplicarEfectos(jugador)
 end)
+
+-- Compra de un pase de juego (la ventana de compra la abre la pantalla del jugador)
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(jugador, idRoblox, comprado)
+	local pase = PASE_POR_ROBLOX_ID[idRoblox]
+	if not comprado or not pase or pase.Tipo ~= "Pase" then return end
+	activarPase(jugador, pase)
+	sonido:FireClient(jugador, "Compra")
+	notificar:FireClient(jugador, pase.Icono .. " ¡Ya tienes " .. pase.Nombre .. "! Gracias por tu apoyo", true)
+end)
+
+-- Compra de un producto (se puede comprar muchas veces). Roblox llama a esta
+-- función y solo cobra de verdad cuando devolvemos PurchaseGranted.
+MarketplaceService.ProcessReceipt = function(recibo)
+	local jugador = Players:GetPlayerByUserId(recibo.PlayerId)
+	local pase = PASE_POR_ROBLOX_ID[recibo.ProductId]
+	local stats = jugador and jugador:FindFirstChild("leaderstats")
+	if not stats or not pase or pase.Id ~= "SaltarEtapa" then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	stats.Etapa.Value = math.min(stats.Etapa.Value + 1, CONFIG.ETAPAS - 1)
+	-- Saltar una etapa no cuenta para los récords
+	jugador:SetAttribute("InicioCarrera", nil)
+	jugador:SetAttribute("TiempoFinal", nil)
+	if jugador.Character then
+		task.spawn(aparecerEnCheckpoint, jugador, jugador.Character)
+	end
+	sonido:FireClient(jugador, "Compra")
+	notificar:FireClient(jugador, "⏭️ ¡Saltaste a la etapa " .. stats.Etapa.Value .. "!", true)
+	task.spawn(guardar, jugador)
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
 
 print("✅ Obby Aventura construido con " .. CONFIG.ETAPAS .. " etapas")

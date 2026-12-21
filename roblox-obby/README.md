@@ -33,6 +33,10 @@ Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No h
   - Cada jugador tiene su **récord personal**, que se guarda y aparece en la tabla de puntos.
   - Un **tablero con los 10 mejores tiempos** de todos los jugadores, junto a la salida.
   - Para volver a competir, pulsa **↺ Volver al inicio**.
+- 💎 **Pases con Robux** (en la tienda, sección «Pases con Robux»):
+  - ⭐ **VIP** (pase de juego): doble de monedas, etiqueta «⭐ VIP» sobre la cabeza y brillo dorado
+  - 🛒 **Pack completo** (pase de juego): todos los artículos de la tienda
+  - ⏭️ **Saltar etapa** (producto, se puede comprar muchas veces): te lleva al siguiente checkpoint; esa carrera no cuenta para récords
 - 🎵 **Música y sonidos**:
   - Música alegre de fondo, con un botón **🔊 Música** para silenciarla.
   - Efectos para monedas, checkpoints, salida, meta, nuevo récord, compras y botones.
@@ -58,6 +62,16 @@ Ya trae los dos scripts en su sitio: solo tienes que pulsar **Play** ▶️.
 Primero publica el juego (**File → Publish to Roblox**). Después ve a **Home → Game Settings → Security** y activa
 **Enable Studio Access to API Services**. Sin esto el juego funciona igual, pero no guarda el progreso.
 
+## Cómo activar los pases con Robux
+Los pases solo funcionan cuando el juego está publicado en Roblox.
+1. Publica el juego: **Archivo → Publicar en Roblox**.
+2. Entra en **create.roblox.com → Creaciones**, abre tu experiencia y ve a **Monetización → Pases**.
+   Crea un pase «VIP» y otro «Pack completo» (subes una imagen, le pones nombre y luego, en **Ventas**, lo pones a la venta con un precio).
+3. Copia el **ID** de cada pase: es el número que aparece en el enlace o en el menú «⋯ → Copiar ID del recurso».
+4. En **Monetización → Productos de desarrollador**, crea «Saltar etapa» y copia su ID.
+5. En `ObbyServidor`, busca la lista `PASES` y cambia cada `RobloxId = 0` por su número. Por ejemplo: `RobloxId = 123456789`.
+6. Vuelve a publicar. En Studio las compras son de prueba y no te cobran Robux.
+
 ## Cómo personalizarlo
 Al principio de `ObbyServidor.server.lua` está el bloque `CONFIG`:
 
@@ -72,7 +86,6 @@ Al principio de `ObbyServidor.server.lua` está el bloque `CONFIG`:
 También puedes cambiar los colores de la lista `COLORES`, y los nombres y precios de la tienda en la lista `ARTICULOS`.
 
 ## Ideas para seguir mejorándolo
-- **Pases de juego** (Game Passes), por ejemplo para saltar una etapa
 - Más obstáculos: suelos de hielo, paredes que empujan o un laberinto
 
 ## Para desarrolladores
