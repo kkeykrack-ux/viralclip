@@ -22,6 +22,7 @@ local inventario = jugador:WaitForChild("Inventario")
 local gui = Instance.new("ScreenGui")
 gui.Name = "ObbyUI"
 gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = jugador:WaitForChild("PlayerGui")
 
 local function redondear(obj, radio)
@@ -31,7 +32,7 @@ local function redondear(obj, radio)
 end
 
 -- Aviso que baja desde arriba
-local OCULTO = UDim2.new(0.5, 0, 0, -90)
+local OCULTO = UDim2.new(0.5, 0, 0, -250) -- bien escondido (arriba está la barra de Roblox)
 local VISIBLE = UDim2.new(0.5, 0, 0, 20)
 
 local aviso = Instance.new("TextLabel")
@@ -132,6 +133,7 @@ ventana.Position = UDim2.fromScale(0.5, 0.5)
 ventana.Size = UDim2.fromScale(0.9, 0.8)
 ventana.BackgroundColor3 = Color3.fromRGB(30, 30, 50)
 ventana.Visible = false
+ventana.ZIndex = 10 -- la tienda siempre por encima del reloj y los botones
 ventana.Parent = gui
 redondear(ventana, 18)
 local limite = Instance.new("UISizeConstraint")
