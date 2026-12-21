@@ -41,7 +41,11 @@ Un obby (carrera de obstáculos) que **se construye solo** al darle a Play. No h
     Si quieres una canción de verdad, busca una en **Toolbox → Audio**, copia su ID y ponlo en
     `MUSICA_ID` al principio de la sección de música de `ObbyPantalla.client.lua` (por ejemplo `"rbxassetid://1234567890"`).
 
-## Cómo instalarlo en Roblox Studio (unos 5 minutos)
+## La forma más fácil: abrir el archivo del juego
+Descarga `ObbyAventura.rbxlx` y ábrelo con doble clic, o en Studio con **Archivo → Abrir desde archivo**.
+Ya trae los dos scripts en su sitio: solo tienes que pulsar **Play** ▶️.
+
+## Cómo instalarlo a mano en Roblox Studio (unos 5 minutos)
 
 1. Abre **Roblox Studio** y crea un juego nuevo con la plantilla **Baseplate**.
 2. En el panel **Explorer**, pasa el ratón por encima de **ServerScriptService**, pulsa **+** y elige **Script**.
@@ -70,3 +74,9 @@ También puedes cambiar los colores de la lista `COLORES`, y los nombres y preci
 ## Ideas para seguir mejorándolo
 - **Pases de juego** (Game Passes), por ejemplo para saltar una etapa
 - Más obstáculos: suelos de hielo, paredes que empujan o un laberinto
+
+## Para desarrolladores
+`default.project.json` es un proyecto de [Rojo](https://rojo.space). Para volver a generar el archivo del juego después de cambiar los scripts:
+```bash
+rojo build default.project.json -o ObbyAventura.rbxlx
+```
